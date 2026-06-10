@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NetAtlas — Map your network. Track its pulse.</title>
+  <meta name="description"
+    content="NetAtlas is a lightweight network discovery, monitoring, and visualization platform. Scan IPs, subnets, and domains with interactive topology maps, host tables, and subnet heatmaps.">
+  <meta name="keywords"
+    content="network scanner, network monitoring, topology map, subnet heatmap, host discovery, network visualization">
+  <link rel="canonical" href="https://praneth2580.github.io/web-dev-playground/net-atlas/">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-icon">🛰️</div>
+        <div>
+          <h1>NetAtlas</h1>
+          <p>Map your network. Track its pulse.</p>
+        </div>
+      </div>
+
+      <nav class="view-tabs" aria-label="View mode">
+        <button type="button" class="view-tab active" data-view="atlas">Atlas</button>
+        <button type="button" class="view-tab" data-view="table">Hosts</button>
+        <button type="button" class="view-tab" data-view="heatmap">Heatmap</button>
+      </nav>
+
+      <div class="header-actions">
+        <span class="scan-status" id="scan-status">Idle</span>
+      </div>
+    </header>
+
+    <div class="main">
+      <aside class="sidebar" aria-label="Scan controls">
+        <div class="sidebar-top">
+          <div class="sidebar-metrics" aria-label="Scan summary">
+            <div class="sidebar-metric">
+              <span class="sidebar-metric-value accent" id="metric-total">0</span>
+              <span class="sidebar-metric-label">Hosts</span>
+            </div>
+            <div class="sidebar-metric">
+              <span class="sidebar-metric-value healthy" id="metric-alive">0</span>
+              <span class="sidebar-metric-label">Alive</span>
+            </div>
+            <div class="sidebar-metric">
+              <span class="sidebar-metric-value offline" id="metric-offline">0</span>
+              <span class="sidebar-metric-label">Down</span>
+            </div>
+            <div class="sidebar-metric">
+              <span class="sidebar-metric-value accent" id="metric-health">—</span>
+              <span class="sidebar-metric-label">Health</span>
+            </div>
+          </div>
+          <div class="health-bar health-bar-compact">
+            <div class="health-bar-fill" id="health-bar-fill" style="width:0%"></div>
+          </div>
+          <div class="sidebar-scan-actions">
+            <button type="button" class="btn btn-primary" id="btn-scan">
+              <span class="btn-icon">▶</span> Start Scan
+            </button>
+            <button type="button" class="btn btn-secondary btn-icon-only" id="btn-demo" title="Load demo targets">Demo</button>
+          </div>
+        </div>
+
+        <div class="sidebar-scroll">
+          <details class="sidebar-section" data-section="targets" open>
+            <summary class="sidebar-section-header">
+              <span class="section-icon" aria-hidden="true">◎</span>
+              <span class="section-title">Targets</span>
+            </summary>
+            <div class="sidebar-section-body">
+              <label class="field">
+                <span class="field-label">IPs, CIDR, domains, URLs</span>
+                <textarea id="scan-targets" rows="4"
+                  placeholder="192.168.1.0/24&#10;example.com&#10;https://example.com"></textarea>
+              </label>
+              <div class="preset-section">
+                <div class="preset-header">
+                  <span class="preset-title">Quick presets</span>
+                  <div class="preset-mode-group">
+                    <button type="button" class="preset-mode active" id="preset-mode-append" title="Add to targets">+ Add</button>
+                    <button type="button" class="preset-mode" id="preset-mode-replace" title="Replace targets">Replace</button>
+                  </div>
+                </div>
+                <div id="preset-list" class="preset-scroll"></div>
+              </div>
+            </div>
+          </details>
+
+          <details class="sidebar-section" data-section="discovery">
+            <summary class="sidebar-section-header">
+              <span class="section-icon" aria-hidden="true">⬡</span>
+              <span class="section-title">Discovery</span>
+              <span class="section-badge" id="discovery-badge" hidden>0</span>
+            </summary>
+            <div class="sidebar-section-body discovery-stack">
+              <div class="feature-card" id="subnet-enum-block">
+                <label class="feature-toggle">
+                  <input type="checkbox" id="check-subnet-enum">
+                  <span class="feature-toggle-ui"></span>
+                  <span class="feature-toggle-label">
+                    <strong>Subnet enumeration</strong>
+                    <small>Expand networks before scan</small>
+                  </span>
+                </label>
+                <div class="feature-card-body">
+                  <label class="field">
+                    <span class="field-label">Base network</span>
+                    <input type="text" id="subnet-enum-base" placeholder="192.168.1.0/24" value="192.168.1.0/24" disabled>
+                  </label>
+                  <div class="enum-range-row">
+                    <label class="field">
+                      <span class="field-label">Vary octet</span>
+                      <select id="subnet-enum-octet" disabled>
+                        <option value="3" selected>3rd</option>
+                        <option value="2">2nd</option>
+                        <option value="4">4th (hosts)</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Range</span>
+                      <input type="text" id="subnet-enum-range" placeholder="0-10" value="0-2" disabled>
+                    </label>
+                  </div>
+                  <div class="preset-section compact">
+                    <span class="preset-title">Subnet presets</span>
+                    <div id="subnet-enum-preset-list" class="preset-scroll"></div>
+                  </div>
+                </div>
+                <input type="hidden" id="subnet-enum-prefix" value="24">
+              </div>
+
+              <div class="feature-card" id="path-enum-block">
+                <label class="feature-toggle">
+                  <input type="checkbox" id="check-path-enum">
+                  <span class="feature-toggle-ui"></span>
+                  <span class="feature-toggle-label">
+                    <strong>Path enumeration</strong>
+                    <small>Probe HTTP routes on web hosts</small>
+                  </span>
+                </label>
+                <div class="feature-card-body">
+                  <label class="field">
+                    <span class="field-label">Paths</span>
+                    <textarea id="scan-paths" rows="3" placeholder="/,/robots.txt,/admin" disabled></textarea>
+                  </label>
+                  <div class="preset-section compact">
+                    <span class="preset-title">Path presets</span>
+                    <div id="path-preset-list" class="preset-scroll"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="feature-card" id="port-scan-block">
+                <label class="feature-toggle">
+                  <input type="checkbox" id="check-port-scan">
+                  <span class="feature-toggle-ui"></span>
+                  <span class="feature-toggle-label">
+                    <strong>Port scanning</strong>
+                    <small>TCP port checks per host</small>
+                  </span>
+                </label>
+                <div class="feature-card-body">
+                  <label class="field">
+                    <span class="field-label">Ports</span>
+                    <input type="text" id="scan-ports" placeholder="22,80,443" value="22,80,443" disabled>
+                  </label>
+                  <div class="preset-section compact">
+                    <span class="preset-title">Port presets</span>
+                    <div id="port-preset-list" class="preset-scroll"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details class="sidebar-section" data-section="health">
+            <summary class="sidebar-section-header">
+              <span class="section-icon" aria-hidden="true">♥</span>
+              <span class="section-title">Health Checks</span>
+            </summary>
+            <div class="sidebar-section-body">
+              <div class="check-group pills">
+                <label class="check-pill"><input type="checkbox" id="check-http" checked><span>HTTP</span></label>
+                <label class="check-pill"><input type="checkbox" id="check-https" checked><span>HTTPS</span></label>
+                <label class="check-pill"><input type="checkbox" id="check-dns" checked><span>DNS</span></label>
+              </div>
+              <label class="field">
+                <span class="field-label">Latency threshold (ms)</span>
+                <input type="number" id="latency-threshold" value="200" min="10" max="10000">
+              </label>
+            </div>
+          </details>
+
+          <details class="sidebar-section" data-section="monitor">
+            <summary class="sidebar-section-header">
+              <span class="section-icon" aria-hidden="true">↻</span>
+              <span class="section-title">Monitoring</span>
+            </summary>
+            <div class="sidebar-section-body">
+              <div class="monitor-toggle">
+                <span class="monitor-label">Continuous monitoring</span>
+                <div class="toggle" id="monitor-toggle" role="switch" aria-checked="false" tabindex="0"></div>
+              </div>
+              <label class="field">
+                <span class="field-label">Interval</span>
+                <select id="monitor-interval" disabled>
+                  <option value="30">30 seconds</option>
+                  <option value="60" selected>1 minute</option>
+                  <option value="300">5 minutes</option>
+                  <option value="900">15 minutes</option>
+                  <option value="3600">1 hour</option>
+                </select>
+              </label>
+            </div>
+          </details>
+
+          <details class="sidebar-section" data-section="stats">
+            <summary class="sidebar-section-header">
+              <span class="section-icon" aria-hidden="true">▤</span>
+              <span class="section-title">Scan Stats</span>
+            </summary>
+            <div class="sidebar-section-body">
+              <div class="stats-row">
+                <span class="stats-label">Avg latency</span>
+                <span class="stats-value" id="metric-latency">—</span>
+              </div>
+              <div class="stats-row">
+                <span class="stats-label">Last scan</span>
+                <span class="stats-value" id="metric-duration">—</span>
+              </div>
+            </div>
+          </details>
+
+          <div class="host-detail-panel" id="host-detail-panel" hidden>
+            <div class="host-detail-header">
+              <span class="section-icon" aria-hidden="true">◉</span>
+              <span class="section-title">Selected Host</span>
+              <button type="button" class="host-detail-close" id="host-detail-close" title="Close">×</button>
+            </div>
+            <div class="host-detail-body">
+              <div id="host-detail-summary" class="host-detail-summary"></div>
+              <div id="host-known-ports" class="host-known-ports"></div>
+              <label class="field">
+                <span class="field-label">Ports to scan</span>
+                <input type="text" id="host-scan-ports" placeholder="22,80,443,8080">
+              </label>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-scan-host-ports">Scan Ports</button>
+              <label class="field">
+                <span class="field-label">Paths to probe</span>
+                <textarea id="host-scan-paths" rows="2" placeholder="/,/robots.txt,/admin"></textarea>
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-scan-host-paths">Enumerate Paths</button>
+            </div>
+          </div>
+
+          <details class="sidebar-section" data-section="view">
+            <summary class="sidebar-section-header">
+              <span class="section-icon" aria-hidden="true">◇</span>
+              <span class="section-title">View Options</span>
+            </summary>
+            <div class="sidebar-section-body">
+              <label class="check-pill solo">
+                <input type="checkbox" id="group-subnet" checked>
+                <span>Group atlas by subnet</span>
+              </label>
+            </div>
+          </details>
+        </div>
+      </aside>
+
+      <div class="content">
+        <div class="view active" id="view-atlas">
+          <div class="view-toolbar">
+            <input type="search" id="atlas-search" placeholder="Search nodes…" />
+          </div>
+          <div id="atlas-mount" class="atlas-mount"></div>
+        </div>
+
+        <div class="view" id="view-table"></div>
+
+        <div class="view" id="view-heatmap"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+
+</html>

@@ -93,6 +93,16 @@
     ]
   },
   {
+    "name": "NetAtlas",
+    "description": "Network discovery and visualization — scan IPs, subnets, and domains with interactive topology maps, host tables, and subnet heatmaps.",
+    "path": "./net-atlas/index.html",
+    "tags": [
+      "Tool",
+      "Visualization",
+      "Network"
+    ]
+  },
+  {
     "name": "Instagram Follower Graph",
     "description": "Extract Instagram followers/following from HTML and visualize relationships in a 3D graph. Find mutual connections and save to relations graph.",
     "path": "./html-scraper/instagram/index.html",
