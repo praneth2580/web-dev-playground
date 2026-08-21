@@ -5,8 +5,14 @@
     padding: 0;
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   main > :first-child {
@@ -16,17 +22,41 @@
   main > :last-child {
     margin-bottom: 0 !important;
   }
+
+  button,
+  a,
+  input,
+  select {
+    touch-action: manipulation;
+  }
 }
 
 ::-webkit-scrollbar {
   display: none;
 }
 
-/* Custom range slider styling to fit Obsidian theme */
+.touch-target {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* Larger range thumbs for touch */
+input[type="range"] {
+  height: 1.25rem;
+}
+
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: #a78bfa;
   cursor: pointer;
@@ -35,6 +65,106 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 input[type="range"]::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
+  transform: scale(1.15);
   transition: transform 0.1s;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #a78bfa;
+  cursor: pointer;
+  border: 2px solid #121215;
+}
+
+#preview-stage {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#preview-stage-wrap {
+  touch-action: pan-y;
+}
+
+/* —— Mobile / tablet layout —— */
+@media (max-width: 1023px) {
+  .properties-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 55;
+    transform: translateY(110%);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    max-height: min(78dvh, 640px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  body.props-open .properties-panel {
+    transform: translateY(0);
+  }
+
+  body.props-open .props-backdrop {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  body.props-open .props-toggle {
+    display: none;
+  }
+
+  .props-toggle {
+    bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tools-panel {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  #export-progress > div {
+    width: min(18rem, calc(100vw - 2rem));
+  }
+}
+
+body.exporting .props-toggle {
+  display: none !important;
+}
+
+@media (min-width: 1024px) {
+  .properties-panel {
+    position: relative !important;
+    transform: none !important;
+    max-height: none;
+    box-shadow: none;
+  }
+
+  .props-backdrop,
+  .props-toggle {
+    display: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .touch-target {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  #properties-panel .h-8 {
+    min-height: 2.75rem;
+    height: 2.75rem;
+  }
+
+  #properties-panel button.h-8,
+  #properties-panel button.h-10 {
+    min-height: 2.75rem;
+  }
 }

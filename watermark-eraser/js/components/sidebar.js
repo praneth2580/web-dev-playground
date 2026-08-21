@@ -1,7 +1,8 @@
 export function Sidebar() {
   return `
     <aside
-      class="fixed left-0 top-0 h-full w-16 bg-surface-container-lowest z-50 flex flex-col items-center py-4 border-r border-outline-variant">
+      id="app-sidebar"
+      class="hidden md:flex fixed left-0 top-0 h-full w-16 bg-surface-container-lowest z-50 flex-col items-center py-4 border-r border-outline-variant">
       <div class="mb-8 text-primary">
         <span class="material-symbols-outlined text-[32px]">layers</span>
       </div>

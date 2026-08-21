@@ -14,7 +14,7 @@ export function VideoPreview() {
         <video id="media-video" class="hidden absolute inset-0 w-full h-full object-fill" playsinline></video>
         <img id="media-image" class="absolute inset-0 w-full h-full object-fill" alt="" draggable="false" />
         <canvas id="preview-canvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
-        <div id="mask-overlay" class="absolute inset-0"></div>
+        <div id="mask-overlay" class="absolute inset-0 pointer-events-none"></div>
         <div id="brush-cursor" class="absolute pointer-events-none hidden rounded-full border border-primary/80"></div>
         <div
           id="compare-divider"
@@ -47,6 +47,23 @@ export function VideoPreview() {
         </div>
       </div>
       <input id="file-input" type="file" accept="image/*,video/*" class="hidden" />
+      <div
+        id="export-progress"
+        class="hidden absolute inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+        <div class="w-72 rounded-xl border border-outline-variant bg-surface-container p-5 shadow-2xl flex flex-col gap-3">
+          <div class="flex items-center gap-2 text-on-surface">
+            <span class="material-symbols-outlined text-primary animate-spin">progress_activity</span>
+            <span id="export-progress-title" class="text-[13px] font-label font-bold">Exporting video…</span>
+          </div>
+          <p id="export-progress-label" class="text-[11px] font-mono text-on-surface-variant">0%</p>
+          <div class="h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
+            <div id="export-progress-bar" class="h-full w-0 bg-primary transition-[width] duration-150"></div>
+          </div>
+          <p class="text-[10px] text-on-surface-variant leading-relaxed">
+            Applying masks &amp; filters to every frame. Keep this tab open.
+          </p>
+        </div>
+      </div>
     </div>
   `;
 }

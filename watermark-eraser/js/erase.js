@@ -1,8 +1,12 @@
 import { degToRad } from "./utils.js";
 import { getPaintCanvas } from "./brush-buffers.js";
+import { geminiSparklePath, hitTestGeminiLocal } from "./shapes/gemini.js";
+import { buildCssFilter, filtersAreActive, cssFiltersActive, advancedFiltersActive, applyAdvancedFilters } from "./filters.js";
 
 let blurCanvas;
 let maskCanvas;
+let filterCanvas;
+let combineCanvas;
 
 function ensureBuffers(w, h) {
   if (!blurCanvas || blurCanvas.width !== w || blurCanvas.height !== h) {
@@ -12,17 +16,23 @@ function ensureBuffers(w, h) {
     maskCanvas = document.createElement("canvas");
     maskCanvas.width = w;
     maskCanvas.height = h;
+    filterCanvas = document.createElement("canvas");
+    filterCanvas.width = w;
+    filterCanvas.height = h;
+    combineCanvas = document.createElement("canvas");
+    combineCanvas.width = w;
+    combineCanvas.height = h;
   }
 }
 
 /**
- * Draw source into dest, then blend blurred copies inside each visible mask.
+ * Draw source into dest, optionally erase under masks, then apply color filters.
  * @param {CanvasRenderingContext2D} ctx
  * @param {CanvasImageSource} source
  * @param {object|object[]} masksOrSingle
  * @param {number} stageW
  * @param {number} stageH
- * @param {{ compareSplit?: number|null }} [opts]
+ * @param {{ compareSplit?: number|null, filters?: object|null, filterScope?: "whole"|"mask", applyErase?: boolean }} [opts]
  */
 export function drawErasedFrame(ctx, source, masksOrSingle, stageW, stageH, opts = {}) {
   const sw = source.videoWidth || source.naturalWidth || source.width;
@@ -31,19 +41,24 @@ export function drawErasedFrame(ctx, source, masksOrSingle, stageW, stageH, opts
 
   ensureBuffers(stageW, stageH);
 
-  const masks = (Array.isArray(masksOrSingle) ? masksOrSingle : [masksOrSingle]).filter(
+  const allMasks = (Array.isArray(masksOrSingle) ? masksOrSingle : [masksOrSingle]).filter(
     (m) => m && m.visible !== false,
   );
+  const applyErase = opts.applyErase !== false;
+  const eraseMasks = applyErase ? allMasks : [];
 
   ctx.clearRect(0, 0, stageW, stageH);
   ctx.drawImage(source, 0, 0, stageW, stageH);
-  if (!masks.length) return;
 
-  for (const mask of masks) {
+  for (const mask of eraseMasks) {
     applyMaskErase(ctx, source, mask, stageW, stageH);
   }
 
-  // Before/after: restore original on the left of the split
+  if (opts.filters && filtersAreActive(opts.filters)) {
+    applyColorFilters(ctx, allMasks, stageW, stageH, opts.filters, opts.filterScope || "whole");
+  }
+
+  // Before/after: restore unfiltered original on the left of the split
   if (opts.compareSplit != null && opts.compareSplit > 0) {
     const splitX = Math.round(stageW * clamp01(opts.compareSplit));
     if (splitX > 0) {
@@ -54,6 +69,45 @@ export function drawErasedFrame(ctx, source, masksOrSingle, stageW, stageH, opts
       ctx.drawImage(source, 0, 0, stageW, stageH);
       ctx.restore();
     }
+  }
+}
+
+function applyColorFilters(ctx, masks, stageW, stageH, filters, scope) {
+  const fctx = filterCanvas.getContext("2d");
+  fctx.clearRect(0, 0, stageW, stageH);
+
+  if (cssFiltersActive(filters)) {
+    fctx.filter = buildCssFilter(filters);
+    fctx.drawImage(ctx.canvas, 0, 0);
+    fctx.filter = "none";
+  } else {
+    fctx.drawImage(ctx.canvas, 0, 0);
+  }
+
+  if (advancedFiltersActive(filters)) {
+    applyAdvancedFilters(filterCanvas, filters, blurCanvas);
+  }
+
+  if (scope === "mask") {
+    if (!masks.length) return;
+    accumulateSoftMasks(combineCanvas, masks, stageW, stageH);
+    fctx.globalCompositeOperation = "destination-in";
+    fctx.drawImage(combineCanvas, 0, 0);
+    fctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(filterCanvas, 0, 0);
+    return;
+  }
+
+  ctx.clearRect(0, 0, stageW, stageH);
+  ctx.drawImage(filterCanvas, 0, 0);
+}
+
+function accumulateSoftMasks(targetCanvas, masks, stageW, stageH) {
+  const tctx = targetCanvas.getContext("2d");
+  tctx.clearRect(0, 0, stageW, stageH);
+  for (const mask of masks) {
+    drawSoftMask(maskCanvas.getContext("2d"), mask, stageW, stageH);
+    tctx.drawImage(maskCanvas, 0, 0);
   }
 }
 
@@ -104,6 +158,8 @@ export function drawSoftMask(ctx, mask, stageW, stageH) {
 
   if (mask.shape === "rect") {
     roundRectPath(ctx, -hw, -hh, mask.w, mask.h, Math.min(12, hw, hh));
+  } else if (mask.shape === "gemini") {
+    geminiSparklePath(ctx, Math.max(1, hw), Math.max(1, hh));
   } else {
     ctx.beginPath();
     ctx.ellipse(0, 0, Math.max(1, hw), Math.max(1, hh), 0, 0, Math.PI * 2);
@@ -168,17 +224,25 @@ export function hitTestMask(px, py, mask) {
   if (mask.shape === "rect") {
     return Math.abs(lx) <= hw && Math.abs(ly) <= hh;
   }
+  if (mask.shape === "gemini") {
+    return hitTestGeminiLocal(lx, ly, Math.max(1, hw), Math.max(1, hh));
+  }
   return (lx * lx) / (hw * hw) + (ly * ly) / (hh * hh) <= 1;
 }
 
-export function hitTestHandle(px, py, mask) {
+export function hitTestHandle(px, py, mask, threshold = 14) {
   if (!mask || mask.shape === "brush") return null;
   const handles = getHandlePoints(mask);
-  const threshold = 10;
+  let best = null;
+  let bestDist = threshold;
   for (const handle of handles) {
-    if (Math.hypot(px - handle.x, py - handle.y) <= threshold) return handle.id;
+    const dist = Math.hypot(px - handle.x, py - handle.y);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = handle.id;
+    }
   }
-  return null;
+  return best;
 }
 
 export function getHandlePoints(mask) {
@@ -201,7 +265,6 @@ export function getHandlePoints(mask) {
   }));
 }
 
-/** Hit-test all masks from top (last) to bottom; returns mask id or null. */
 export function hitTestMasks(px, py, masks) {
   for (let i = masks.length - 1; i >= 0; i--) {
     if (hitTestMask(px, py, masks[i])) return masks[i].id;
