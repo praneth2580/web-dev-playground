@@ -18,6 +18,7 @@ Welcome to the **Web Dev Playground**! This repository is a collection of variou
 | **Dart Calculator** | Dart game scoreboard and calculator. | [Source](./dart-calculator/index.html) | [Demo](https://praneth2580.github.io/web-dev-playground/dart-calculator/index.html) |
 | **NetAtlas** | Network discovery and visualization — scan IPs, subnets, and domains with interactive topology maps, host tables, subnet heatmaps, port/path enumeration, and monitoring. | [Source](./net-atlas/index.html) | [Demo](https://praneth2580.github.io/web-dev-playground/net-atlas/index.html) |
 | **Instagram Follower Graph** | Extract Instagram followers/following from HTML and visualize relationships in a 3D graph; find mutual connections and export to Relations Graph. | [Source](./html-scraper/instagram/index.html) | [Demo](https://praneth2580.github.io/web-dev-playground/html-scraper/instagram/index.html) |
+| **MaskEdit Pro** | Canvas watermark eraser for images and video — multi-mask shapes (incl. Gemini sparkle), brush/eraser, color filters, before/after compare, frame-by-frame WebM export, and a mobile/touch-friendly layout. | [Source](./watermark-eraser/index.html) | [Demo](https://praneth2580.github.io/web-dev-playground/watermark-eraser/index.html) |
 
 > **Note:** `data-sheets (copy)` is a duplicate backup of `data-sheets` and is excluded from the main list.
 

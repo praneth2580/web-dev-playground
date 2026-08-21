@@ -113,5 +113,16 @@
       "WebGL",
       "Social Media"
     ]
+  },
+  {
+    "name": "MaskEdit Pro",
+    "description": "Canvas watermark eraser for images and video — multi-mask shapes, brush tools, color filters, before/after compare, WebM export, and mobile/touch-friendly UI.",
+    "path": "./watermark-eraser/index.html",
+    "tags": [
+      "Tool",
+      "Canvas",
+      "Video",
+      "Mobile"
+    ]
   }
 ]
