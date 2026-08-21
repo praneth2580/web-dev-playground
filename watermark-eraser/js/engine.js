@@ -7,9 +7,15 @@ import {
   redo,
   resetMask,
   subscribe,
+  getActiveMask,
+  setActiveMask,
+  addMask,
+  removeMask,
+  clearActiveBrush,
 } from "./state.js";
 import { clamp, formatTimecode, formatDurationLabel, downloadBlob, degToRad } from "./utils.js";
-import { drawErasedFrame, hitTestMask, hitTestHandle } from "./erase.js";
+import { drawErasedFrame, hitTestHandle, hitTestMasks } from "./erase.js";
+import { strokePaint, getPaintCanvas, getPaintBuffer } from "./brush-buffers.js";
 import { ACTIVE, IDLE } from "./components/tools-panel.js";
 
 const STAGE_W = 800;
@@ -20,9 +26,14 @@ let els = {};
 let drag = null;
 let creating = null;
 let brushDrawing = false;
+let lastBrushPt = null;
+let compareDragging = false;
 let lastFrameTime = 0;
-let lastMaskKey = "";
+let lastOverlayKey = "";
 let cursorDirty = false;
+let compareHold = false;
+let compareBeforeHold = false;
+let brushOverlayDirty = true;
 
 export function initEngine(root = document) {
   cacheElements(root);
@@ -33,6 +44,7 @@ export function initEngine(root = document) {
   bindTransport();
   bindFileInput();
   bindPresets(root);
+  bindCompareDivider();
   subscribe(syncUI);
   loadDemoMedia();
   syncUI(getState());
@@ -46,6 +58,9 @@ function cacheElements(root) {
     video: root.querySelector("#media-video"),
     image: root.querySelector("#media-image"),
     maskOverlay: root.querySelector("#mask-overlay"),
+    brushCursor: root.querySelector("#brush-cursor"),
+    compareDivider: root.querySelector("#compare-divider"),
+    compareBtn: root.querySelector("#compare-btn"),
     cursorCoords: root.querySelector("#cursor-coords"),
     cursorX: root.querySelector("#cursor-x"),
     cursorY: root.querySelector("#cursor-y"),
@@ -65,6 +80,9 @@ function cacheElements(root) {
     eraseStatus: root.querySelector("#erase-status"),
     projectName: root.querySelector("#project-name"),
     toolsPanel: root.querySelector("#tools-panel"),
+    maskList: root.querySelector("#mask-list"),
+    shapeFields: root.querySelector("#shape-fields"),
+    brushFields: root.querySelector("#brush-fields"),
   };
   els.canvas.width = STAGE_W;
   els.canvas.height = STAGE_H;
@@ -107,8 +125,39 @@ function bindGlobalActions(root) {
         cycleZoom();
         break;
       case "toggle-aspect":
-        updateMask({ lockedAspect: !getState().mask.lockedAspect });
+        updateMask({ lockedAspect: !getActiveMask()?.lockedAspect });
         break;
+      case "toggle-compare":
+        setState({
+          compareMode: !getState().compareMode,
+          eraseApplied: true,
+        });
+        break;
+      case "add-mask":
+        addMask({ shape: "ellipse", x: STAGE_W / 2, y: STAGE_H / 2, w: 220, h: 140, rotation: 0 });
+        setState({ tool: "ellipse", eraseApplied: true });
+        break;
+      case "add-brush-mask":
+        addBrushMask();
+        break;
+      case "clear-brush":
+        clearActiveBrush();
+        break;
+      case "select-mask":
+        setActiveMask(btn.dataset.maskId);
+        break;
+      case "toggle-mask-vis": {
+        e.stopPropagation();
+        const id = btn.dataset.maskId;
+        const mask = getState().masks.find((m) => m.id === id);
+        if (mask) updateMask({ visible: !mask.visible }, { id, recordHistory: true });
+        break;
+      }
+      case "delete-mask": {
+        e.stopPropagation();
+        removeMask(btn.dataset.maskId);
+        break;
+      }
       case "toggle-accordion": {
         const panel = btn.dataset.panel;
         setState({
@@ -131,8 +180,52 @@ function bindGlobalActions(root) {
     } else if (e.key === " " && !e.target.matches("input, textarea, select")) {
       e.preventDefault();
       togglePlay();
+    } else if (e.key === "c" || e.key === "C") {
+      if (e.target.matches("input, textarea, select")) return;
+      if (!compareHold) {
+        compareHold = true;
+        compareBeforeHold = getState().compareMode;
+        setState({ compareMode: true, eraseApplied: true });
+      }
+    } else if (e.key === "[" || e.key === "]") {
+      if (e.target.matches("input, textarea, select")) return;
+      e.preventDefault();
+      const delta = e.key === "]" ? 4 : -4;
+      setState({ brushSize: clamp(getState().brushSize + delta, 4, 120) });
+    } else if (e.key === "b" || e.key === "B") {
+      if (!e.target.matches("input, textarea, select")) setState({ tool: "brush" });
+    } else if (e.key === "e" || e.key === "E") {
+      if (!e.target.matches("input, textarea, select") && !e.metaKey && !e.ctrlKey) {
+        setState({ tool: "eraser" });
+      }
+    } else if (e.key === "v" || e.key === "V") {
+      if (!e.target.matches("input, textarea, select")) setState({ tool: "select" });
     }
   });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.key === "c" || e.key === "C") {
+      if (compareHold) {
+        compareHold = false;
+        setState({ compareMode: compareBeforeHold });
+      }
+    }
+  });
+}
+
+function addBrushMask() {
+  const mask = addMask({
+    shape: "brush",
+    name: `Brush ${getState().masks.filter((m) => m.shape === "brush").length + 1}`,
+    x: STAGE_W / 2,
+    y: STAGE_H / 2,
+    w: STAGE_W,
+    h: STAGE_H,
+    rotation: 0,
+    feather: 12,
+  });
+  getPaintBuffer(mask.id, STAGE_W, STAGE_H);
+  setState({ tool: "brush", eraseApplied: true });
 }
 
 function bindTools() {
@@ -141,7 +234,16 @@ function bindTools() {
     if (!btn) return;
     const tool = btn.dataset.tool;
     if (tool === "rect" || tool === "ellipse") {
-      updateMask({ shape: tool }, { recordHistory: true });
+      const active = getActiveMask();
+      if (active?.shape === "brush") {
+        addMask({ shape: tool, x: STAGE_W / 2, y: STAGE_H / 2, w: 220, h: 140, rotation: 0 });
+      } else {
+        updateMask({ shape: tool }, { recordHistory: true });
+      }
+    }
+    if (tool === "brush" || tool === "eraser") {
+      const active = getActiveMask();
+      if (!active || active.shape !== "brush") addBrushMask();
     }
     setState({ tool });
   });
@@ -167,9 +269,16 @@ function bindProperties() {
     if (!field) return;
     let value = Number(e.target.value);
     if (Number.isNaN(value)) return;
+
+    if (field === "brushSize") {
+      setState({ brushSize: clamp(value, 4, 120) });
+      return;
+    }
+
     if (field === "w" || field === "h") value = Math.max(10, value);
 
-    const mask = getState().mask;
+    const mask = getActiveMask();
+    if (!mask) return;
     if (mask.lockedAspect && (field === "w" || field === "h")) {
       const aspect = mask.w / mask.h;
       if (field === "w") updateMask({ w: value, h: Math.max(10, value / aspect) });
@@ -189,7 +298,23 @@ function bindPresets(root) {
     const preset = e.target.closest("[data-preset]");
     if (!preset) return;
     const type = preset.dataset.preset;
+    const active = getActiveMask();
     pushHistory();
+    if (active?.shape === "brush" && type !== "center") {
+      addMask(
+        {
+          shape: type === "rect" ? "rect" : "ellipse",
+          w: type === "rect" ? 280 : 300,
+          h: type === "rect" ? 160 : 200,
+          rotation: type === "rect" ? 0 : 15,
+          x: STAGE_W / 2,
+          y: STAGE_H / 2,
+        },
+        { recordHistory: false },
+      );
+      setState({ tool: type === "rect" ? "rect" : "ellipse" });
+      return;
+    }
     if (type === "ellipse") updateMask({ shape: "ellipse", w: 300, h: 200 });
     if (type === "rect") updateMask({ shape: "rect", w: 280, h: 160, rotation: 0 });
     if (type === "center") updateMask({ x: STAGE_W / 2, y: STAGE_H / 2 });
@@ -225,6 +350,24 @@ function scrubTimeline(e) {
   seekTo(t * getState().media.duration);
 }
 
+function bindCompareDivider() {
+  els.compareDivider?.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    compareDragging = true;
+    els.compareDivider.setPointerCapture(e.pointerId);
+  });
+  els.compareDivider?.addEventListener("pointermove", (e) => {
+    if (!compareDragging) return;
+    const pt = stagePoint(e);
+    setState({ compareSplit: clamp(pt.x / STAGE_W, 0.05, 0.95) }, { silent: true });
+    syncCompareDivider(getState());
+  });
+  els.compareDivider?.addEventListener("pointerup", () => {
+    compareDragging = false;
+    setState({ ...getState() });
+  });
+}
+
 function bindPreviewInteraction() {
   const stage = els.stage;
   if (!stage) return;
@@ -233,6 +376,7 @@ function bindPreviewInteraction() {
   stage.addEventListener("pointerup", onPointerUp);
   stage.addEventListener("pointerleave", () => {
     setState({ cursor: { ...getState().cursor, visible: false } });
+    hideBrushCursor();
   });
   stage.addEventListener(
     "wheel",
@@ -255,7 +399,10 @@ function stagePoint(e) {
 }
 
 function onPointerDown(e) {
-  const { tool, mask } = getState();
+  if (e.target.closest("#compare-divider")) return;
+
+  const { tool, masks } = getState();
+  const mask = getActiveMask();
   const pt = stagePoint(e);
   setState({ cursor: { x: Math.round(pt.x), y: Math.round(pt.y), visible: true } });
 
@@ -265,34 +412,55 @@ function onPointerDown(e) {
   }
 
   if (tool === "brush" || tool === "eraser") {
+    ensureBrushTarget();
+    pushHistory();
     brushDrawing = true;
-    paintBrush(pt, tool === "eraser");
+    lastBrushPt = pt;
+    paintBrush(pt, pt, tool === "eraser");
     els.stage.setPointerCapture(e.pointerId);
     return;
   }
 
   if (tool === "rect" || tool === "ellipse") {
     pushHistory();
+    if (!mask || mask.shape === "brush") {
+      addMask({ shape: tool, x: pt.x, y: pt.y, w: 10, h: 10, rotation: 0 }, { recordHistory: false });
+    } else {
+      updateMask({ shape: tool, x: pt.x, y: pt.y, w: 10, h: 10, rotation: 0 });
+    }
     creating = { startX: pt.x, startY: pt.y };
-    updateMask({ shape: tool, x: pt.x, y: pt.y, w: 10, h: 10, rotation: 0 });
     els.stage.setPointerCapture(e.pointerId);
     return;
   }
 
-  const handle = hitTestHandle(pt.x, pt.y, mask);
-  if (handle) {
-    pushHistory();
-    drag = { mode: handle, startX: pt.x, startY: pt.y, origin: { ...mask } };
-    els.stage.setPointerCapture(e.pointerId);
-    return;
-  }
-
-  if (hitTestMask(pt.x, pt.y, mask) || tool === "select" || tool === "lasso" || tool === "polyline" || tool === "pan") {
-    if (hitTestMask(pt.x, pt.y, mask)) {
+  if (mask && mask.shape !== "brush") {
+    const handle = hitTestHandle(pt.x, pt.y, mask);
+    if (handle) {
       pushHistory();
-      drag = { mode: "move", startX: pt.x, startY: pt.y, origin: { ...mask } };
+      drag = { mode: handle, startX: pt.x, startY: pt.y, origin: { ...mask } };
+      els.stage.setPointerCapture(e.pointerId);
+      return;
+    }
+  }
+
+  const hitId = hitTestMasks(pt.x, pt.y, masks);
+  if (hitId) {
+    setActiveMask(hitId);
+    const hit = getState().masks.find((m) => m.id === hitId);
+    if (hit && hit.shape !== "brush" && (tool === "select" || tool === "lasso" || tool === "polyline" || tool === "pan")) {
+      pushHistory();
+      drag = { mode: "move", startX: pt.x, startY: pt.y, origin: { ...hit } };
       els.stage.setPointerCapture(e.pointerId);
     }
+  }
+}
+
+function ensureBrushTarget() {
+  const active = getActiveMask();
+  if (!active || active.shape !== "brush") {
+    addBrushMask();
+  } else {
+    getPaintBuffer(active.id, STAGE_W, STAGE_H);
   }
 }
 
@@ -300,9 +468,12 @@ function onPointerMove(e) {
   const pt = stagePoint(e);
   setState({ cursor: { x: Math.round(pt.x), y: Math.round(pt.y), visible: true } }, { silent: true });
   cursorDirty = true;
+  updateBrushCursor(pt);
 
   if (brushDrawing) {
-    paintBrush(pt, getState().tool === "eraser");
+    const prev = lastBrushPt || pt;
+    paintBrush(prev, pt, getState().tool === "eraser");
+    lastBrushPt = pt;
     return;
   }
 
@@ -311,7 +482,8 @@ function onPointerMove(e) {
     const h = Math.max(10, Math.abs(pt.y - creating.startY) * 2);
     const cx = (pt.x + creating.startX) / 2;
     const cy = (pt.y + creating.startY) / 2;
-    if (getState().mask.lockedAspect) {
+    const mask = getActiveMask();
+    if (mask?.lockedAspect) {
       const size = Math.max(w, h);
       updateMask({ x: cx, y: cy, w: size, h: size }, { silent: true });
     } else {
@@ -369,37 +541,55 @@ function onPointerUp() {
   drag = null;
   creating = null;
   brushDrawing = false;
+  lastBrushPt = null;
 }
 
 function notifyAfterInteraction() {
-  // Force a full UI sync after a gesture ends
   setState({ ...getState() });
 }
 
 function syncMaskFields(state) {
-  syncField("mask-x", Math.round(state.mask.x));
-  syncField("mask-y", Math.round(state.mask.y));
-  syncField("mask-w", Math.round(state.mask.w));
-  syncField("mask-h", Math.round(state.mask.h));
-  syncField("mask-rotation", Math.round(state.mask.rotation));
+  const mask = state.masks.find((m) => m.id === state.activeMaskId) || state.masks[0];
+  if (!mask) return;
+  syncField("mask-x", Math.round(mask.x));
+  syncField("mask-y", Math.round(mask.y));
+  syncField("mask-w", Math.round(mask.w));
+  syncField("mask-h", Math.round(mask.h));
+  syncField("mask-rotation", Math.round(mask.rotation));
   const rotDisp = document.getElementById("mask-rotation-display");
-  if (rotDisp) rotDisp.textContent = `${Math.round(state.mask.rotation)}°`;
+  if (rotDisp) rotDisp.textContent = `${Math.round(mask.rotation)}°`;
 }
 
-function paintBrush(pt, erase) {
-  const mask = getState().mask;
-  const inside = hitTestMask(pt.x, pt.y, mask);
-  if (erase && inside) {
-    updateMask({ w: Math.max(20, mask.w - 4), h: Math.max(20, mask.h - 4) });
-  } else if (!erase) {
-    const dx = pt.x - mask.x;
-    const dy = pt.y - mask.y;
-    updateMask({
-      w: Math.max(mask.w, Math.abs(dx) * 2 + 40),
-      h: Math.max(mask.h, Math.abs(dy) * 2 + 40),
-    });
+function paintBrush(from, to, erase) {
+  const mask = getActiveMask();
+  if (!mask || mask.shape !== "brush") return;
+  strokePaint(mask.id, from.x, from.y, to.x, to.y, {
+    size: getState().brushSize,
+    erase,
+  });
+  setState({ eraseApplied: true }, { silent: true });
+  brushOverlayDirty = true;
+  lastOverlayKey = "";
+}
+
+function updateBrushCursor(pt) {
+  const { tool, brushSize } = getState();
+  if (!els.brushCursor) return;
+  if (tool !== "brush" && tool !== "eraser") {
+    hideBrushCursor();
+    return;
   }
-  setState({ eraseApplied: true });
+  els.brushCursor.classList.remove("hidden");
+  const size = brushSize;
+  els.brushCursor.style.width = `${size}px`;
+  els.brushCursor.style.height = `${size}px`;
+  els.brushCursor.style.left = `${pt.x - size / 2}px`;
+  els.brushCursor.style.top = `${pt.y - size / 2}px`;
+  els.brushCursor.style.borderColor = tool === "eraser" ? "#ef4444" : "#a78bfa";
+}
+
+function hideBrushCursor() {
+  els.brushCursor?.classList.add("hidden");
 }
 
 function cycleZoom() {
@@ -459,6 +649,11 @@ function createDemoBitmap(w, h) {
   ctx.font = "14px Geist, sans-serif";
   ctx.fillStyle = "rgba(250, 250, 250, 0.55)";
   ctx.fillText("MaskEdit Pro", w - 200, 84);
+
+  // Second watermark for multi-mask demo
+  ctx.fillStyle = "rgba(250, 250, 250, 0.7)";
+  ctx.font = "bold 16px Geist, sans-serif";
+  ctx.fillText("© SAMPLE", 24, h - 24);
 
   return c.toDataURL("image/png");
 }
@@ -597,7 +792,8 @@ function renderFrame() {
 
   if (source && els.ctx) {
     if (state.eraseApplied) {
-      drawErasedFrame(els.ctx, source, state.mask, STAGE_W, STAGE_H);
+      const compareSplit = state.compareMode ? state.compareSplit : null;
+      drawErasedFrame(els.ctx, source, state.masks, STAGE_W, STAGE_H, { compareSplit });
       els.image.style.opacity = "0";
       els.video.style.opacity = "0";
     } else {
@@ -607,19 +803,88 @@ function renderFrame() {
     }
   }
 
-  renderMaskOverlay(state.mask);
+  renderMaskOverlay(state);
+  syncCompareDivider(state);
 }
 
-function renderMaskOverlay(mask) {
-  if (!els.maskOverlay || !mask) return;
-  const key = `${mask.x}|${mask.y}|${mask.w}|${mask.h}|${mask.rotation}|${mask.shape}|${mask.opacity}`;
-  if (key === lastMaskKey && els.maskOverlay.children.length) return;
-  lastMaskKey = key;
+function syncCompareDivider(state) {
+  if (!els.compareDivider) return;
+  const show = state.compareMode && state.eraseApplied;
+  els.compareDivider.classList.toggle("hidden", !show);
+  if (show) {
+    els.compareDivider.style.left = `${state.compareSplit * 100}%`;
+  }
+  if (els.compareBtn) {
+    els.compareBtn.classList.toggle("text-primary", state.compareMode);
+    els.compareBtn.classList.toggle("bg-primary/10", state.compareMode);
+  }
+}
+
+function renderMaskOverlay(state) {
+  if (!els.maskOverlay) return;
+  const { masks, activeMaskId, tool } = state;
+  const hideHandles = tool === "brush" || tool === "eraser" || state.compareMode;
+
+  const structureKey =
+    masks
+      .map((m) =>
+        m.shape === "brush"
+          ? `${m.id}|brush|${m.visible}|${m.opacity}`
+          : `${m.id}|${m.shape}|${m.x}|${m.y}|${m.w}|${m.h}|${m.rotation}|${m.opacity}|${m.visible}`,
+      )
+      .join(";") + `|${activeMaskId}|${hideHandles}`;
+
+  if (structureKey !== lastOverlayKey) {
+    lastOverlayKey = structureKey;
+    els.maskOverlay.innerHTML = masks
+      .map((mask) => {
+        if (mask.visible === false) return "";
+        const active = mask.id === activeMaskId;
+        if (mask.shape === "brush") {
+          return `<canvas data-brush-overlay="${mask.id}" class="absolute inset-0 w-full h-full pointer-events-none" width="${STAGE_W}" height="${STAGE_H}" style="opacity:${clamp(mask.opacity / 100, 0.25, 0.9)}"></canvas>`;
+        }
+        return renderShapeOverlay(mask, active && !hideHandles);
+      })
+      .join("");
+    brushOverlayDirty = true;
+  }
+
+  if (brushOverlayDirty || brushDrawing) {
+    brushOverlayDirty = false;
+    for (const mask of masks) {
+      if (mask.shape !== "brush" || mask.visible === false) continue;
+      const canvas = els.maskOverlay.querySelector(`[data-brush-overlay="${mask.id}"]`);
+      const paint = getPaintCanvas(mask.id);
+      if (!canvas || !paint) continue;
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+      ctx.fillStyle = "rgba(167, 139, 250, 0.45)";
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+      ctx.globalCompositeOperation = "destination-in";
+      ctx.drawImage(paint, 0, 0);
+      ctx.globalCompositeOperation = "source-over";
+    }
+  }
+}
+
+function renderShapeOverlay(mask, showHandles) {
   const borderRadius = mask.shape === "ellipse" ? "50%" : "4px";
-  els.maskOverlay.innerHTML = `
+  const border = showHandles ? "border-primary" : "border-primary/40";
+  const handles = showHandles
+    ? `
+      <div class="absolute w-2.5 h-2.5 bg-surface border border-primary rounded-sm top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize"></div>
+      <div class="absolute w-2.5 h-2.5 bg-surface border border-primary rounded-sm bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 cursor-ns-resize"></div>
+      <div class="absolute w-2.5 h-2.5 bg-surface border border-primary rounded-sm left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize"></div>
+      <div class="absolute w-2.5 h-2.5 bg-surface border border-primary rounded-sm right-0 top-1/2 translate-x-1/2 -translate-y-1/2 cursor-ew-resize"></div>
+      <div class="absolute w-px h-6 bg-primary left-1/2 -top-6 -translate-x-1/2"></div>
+      <div class="absolute w-3 h-3 bg-surface border-2 border-primary rounded-full left-1/2 -top-6 -translate-x-1/2 -translate-y-1/2 cursor-grab"></div>
+    `
+    : "";
+
+  return `
     <div
       data-mask-shape
-      class="absolute border-2 border-primary border-dashed pointer-events-none"
+      class="absolute border-2 border-dashed pointer-events-none ${border}"
       style="
         left: ${mask.x}px;
         top: ${mask.y}px;
@@ -627,18 +892,52 @@ function renderMaskOverlay(mask) {
         height: ${mask.h}px;
         border-radius: ${borderRadius};
         transform: translate(-50%, -50%) rotate(${mask.rotation}deg);
-        box-shadow: 0 0 40px 10px rgba(167, 139, 250, 0.15);
+        box-shadow: ${showHandles ? "0 0 40px 10px rgba(167, 139, 250, 0.15)" : "none"};
         opacity: ${clamp(mask.opacity / 100, 0.2, 1)};
       ">
       <div class="absolute inset-0 pointer-events-auto" style="border-radius: ${borderRadius};"></div>
-      <div class="absolute w-2.5 h-2.5 bg-surface border border-primary rounded-sm top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize"></div>
-      <div class="absolute w-2.5 h-2.5 bg-surface border border-primary rounded-sm bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 cursor-ns-resize"></div>
-      <div class="absolute w-2.5 h-2.5 bg-surface border border-primary rounded-sm left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize"></div>
-      <div class="absolute w-2.5 h-2.5 bg-surface border border-primary rounded-sm right-0 top-1/2 translate-x-1/2 -translate-y-1/2 cursor-ew-resize"></div>
-      <div class="absolute w-px h-6 bg-primary left-1/2 -top-6 -translate-x-1/2"></div>
-      <div class="absolute w-3 h-3 bg-surface border-2 border-primary rounded-full left-1/2 -top-6 -translate-x-1/2 -translate-y-1/2 cursor-grab"></div>
+      ${handles}
     </div>
   `;
+}
+
+function syncMaskList(state) {
+  if (!els.maskList) return;
+  els.maskList.innerHTML = state.masks
+    .map((mask) => {
+      const active = mask.id === state.activeMaskId;
+      const icon = mask.shape === "brush" ? "brush" : mask.shape === "rect" ? "crop_square" : "radio_button_unchecked";
+      return `
+        <div
+          class="flex items-center gap-1 rounded-lg px-1 py-1 ${active ? "bg-primary/10" : "hover:bg-surface-container-high"}">
+          <button
+            type="button"
+            data-action="select-mask"
+            data-mask-id="${mask.id}"
+            class="flex-1 flex items-center gap-2 h-8 px-2 rounded text-left text-[11px] font-label ${active ? "text-primary" : "text-on-surface"}">
+            <span class="material-symbols-outlined text-[16px]">${icon}</span>
+            <span class="truncate">${mask.name}</span>
+          </button>
+          <button
+            type="button"
+            data-action="toggle-mask-vis"
+            data-mask-id="${mask.id}"
+            class="w-7 h-7 flex items-center justify-center rounded text-on-surface-variant hover:text-on-surface"
+            title="Toggle visibility">
+            <span class="material-symbols-outlined text-[16px]">${mask.visible === false ? "visibility_off" : "visibility"}</span>
+          </button>
+          <button
+            type="button"
+            data-action="delete-mask"
+            data-mask-id="${mask.id}"
+            class="w-7 h-7 flex items-center justify-center rounded text-on-surface-variant hover:text-error ${state.masks.length <= 1 ? "opacity-30 pointer-events-none" : ""}"
+            title="Delete mask">
+            <span class="material-symbols-outlined text-[16px]">delete</span>
+          </button>
+        </div>
+      `;
+    })
+    .join("");
 }
 
 function syncUI(state) {
@@ -670,28 +969,41 @@ function syncUI(state) {
     els.stage.style.transformOrigin = "center center";
   }
 
-  syncField("mask-x", Math.round(state.mask.x));
-  syncField("mask-y", Math.round(state.mask.y));
-  syncField("mask-w", Math.round(state.mask.w));
-  syncField("mask-h", Math.round(state.mask.h));
-  syncField("mask-rotation", Math.round(state.mask.rotation));
-  syncField("mask-feather", Math.round(state.mask.feather));
-  syncField("mask-opacity", Math.round(state.mask.opacity));
+  const mask = state.masks.find((m) => m.id === state.activeMaskId) || state.masks[0];
+  const isBrush = mask?.shape === "brush";
+
+  if (els.shapeFields) els.shapeFields.classList.toggle("hidden", isBrush);
+  if (els.brushFields) els.brushFields.classList.toggle("hidden", !isBrush);
+
+  if (mask) {
+    syncField("mask-x", Math.round(mask.x));
+    syncField("mask-y", Math.round(mask.y));
+    syncField("mask-w", Math.round(mask.w));
+    syncField("mask-h", Math.round(mask.h));
+    syncField("mask-rotation", Math.round(mask.rotation));
+    syncField("mask-feather", Math.round(mask.feather));
+    syncField("mask-opacity", Math.round(mask.opacity));
+  }
+  syncField("brush-size", Math.round(state.brushSize));
 
   const rotDisp = document.getElementById("mask-rotation-display");
   const feaDisp = document.getElementById("mask-feather-display");
   const opaDisp = document.getElementById("mask-opacity-display");
-  if (rotDisp) rotDisp.textContent = `${Math.round(state.mask.rotation)}°`;
-  if (feaDisp) feaDisp.textContent = `${Math.round(state.mask.feather)}px`;
-  if (opaDisp) opaDisp.textContent = `${Math.round(state.mask.opacity)}%`;
+  const brushDisp = document.getElementById("brush-size-display");
+  if (rotDisp && mask) rotDisp.textContent = `${Math.round(mask.rotation)}°`;
+  if (feaDisp && mask) feaDisp.textContent = `${Math.round(mask.feather)}px`;
+  if (opaDisp && mask) opaDisp.textContent = `${Math.round(mask.opacity)}%`;
+  if (brushDisp) brushDisp.textContent = `${Math.round(state.brushSize)}px`;
 
   const aspectBtn = document.getElementById("aspect-lock-btn");
-  if (aspectBtn) {
-    aspectBtn.classList.toggle("text-primary", state.mask.lockedAspect);
-    aspectBtn.classList.toggle("bg-primary/10", state.mask.lockedAspect);
+  if (aspectBtn && mask) {
+    aspectBtn.classList.toggle("text-primary", mask.lockedAspect);
+    aspectBtn.classList.toggle("bg-primary/10", mask.lockedAspect);
     const icon = aspectBtn.querySelector("span");
-    if (icon) icon.textContent = state.mask.lockedAspect ? "link" : "link_off";
+    if (icon) icon.textContent = mask.lockedAspect ? "link" : "link_off";
   }
+
+  syncMaskList(state);
 
   if (els.playIcon) els.playIcon.textContent = state.playing ? "pause" : "play_arrow";
   if (els.timecodeCurrent) {
@@ -714,7 +1026,12 @@ function syncUI(state) {
     els.timelineMarkers.dataset.ready = "1";
   }
 
-  if (els.eraseStatus) els.eraseStatus.textContent = state.eraseApplied ? "Erase active" : "";
+  if (els.eraseStatus) {
+    const n = state.masks.filter((m) => m.visible !== false).length;
+    els.eraseStatus.textContent = state.eraseApplied
+      ? `Erase active · ${n} mask${n === 1 ? "" : "s"}`
+      : "";
+  }
 
   if (els.cursorCoords) {
     els.cursorCoords.classList.toggle("hidden", !state.cursor.visible);
@@ -730,6 +1047,9 @@ function syncUI(state) {
     block.querySelector("[data-accordion-body]")?.classList.toggle("hidden", !open);
     block.querySelector("[data-accordion-icon]")?.classList.toggle("rotate-180", open);
   });
+
+  lastOverlayKey = "";
+  syncCompareDivider(state);
 }
 
 function syncField(id, value) {
@@ -742,7 +1062,12 @@ async function exportResult() {
   const state = getState();
   if (!state.eraseApplied) setState({ eraseApplied: true });
   await new Promise((r) => requestAnimationFrame(r));
-  renderFrame();
+
+  // Export without compare split
+  const source = getSourceElement();
+  if (source && els.ctx) {
+    drawErasedFrame(els.ctx, source, getState().masks, STAGE_W, STAGE_H, { compareSplit: null });
+  }
 
   if (state.exportFormat === "webm" && state.media.type === "video") {
     await exportVideoWebM();
@@ -784,12 +1109,15 @@ async function exportVideoWebM() {
   });
 
   recorder.start();
-  setState({ playing: true, eraseApplied: true });
+  setState({ playing: true, eraseApplied: true, compareMode: false });
   video.play();
 
   await new Promise((resolve) => {
     const check = () => {
-      renderFrame();
+      const source = getSourceElement();
+      if (source && els.ctx) {
+        drawErasedFrame(els.ctx, source, getState().masks, STAGE_W, STAGE_H);
+      }
       if (video.currentTime >= end || video.ended) {
         video.pause();
         resolve();

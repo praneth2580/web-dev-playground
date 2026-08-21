@@ -19,6 +19,15 @@ export function PreviewBar() {
       <div class="flex items-center gap-3">
         <button
           type="button"
+          data-action="toggle-compare"
+          id="compare-btn"
+          class="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-label text-on-surface-variant hover:text-on-surface hover:bg-outline-variant transition-colors"
+          title="Before / after compare (hold C)">
+          <span class="material-symbols-outlined text-[16px]">compare</span>
+          <span>Compare</span>
+        </button>
+        <button
+          type="button"
           data-action="zoom-cycle"
           class="flex items-center bg-surface-container-highest rounded px-2 py-1 cursor-pointer hover:bg-outline-variant transition-colors group">
           <span id="zoom-label" class="text-[11px] font-mono text-on-surface mr-2 group-hover:text-primary transition-colors">100%</span>
