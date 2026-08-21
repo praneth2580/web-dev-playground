@@ -19,14 +19,140 @@ import {
 } from "./state.js";
 import { clamp, formatTimecode, formatDurationLabel, downloadBlob, degToRad } from "./utils.js";
 import { drawErasedFrame, hitTestHandle, hitTestMasks } from "./erase.js";
-import { strokePaint, getPaintCanvas, getPaintBuffer } from "./brush-buffers.js";
+import { strokePaint, getPaintCanvas, getPaintBuffer, snapshotPaints, restorePaints, deletePaint } from "./brush-buffers.js";
 import { geminiSparklePath, geminiSparkleSvgPath } from "./shapes/gemini.js";
 import { filtersAreActive } from "./filters.js";
 import { ACTIVE, IDLE } from "./components/tools-panel.js";
 
-const STAGE_W = 800;
-const STAGE_H = 450;
+/** Preview / edit stage size — matches loaded media aspect ratio. */
+let stageW = 800;
+let stageH = 450;
+
+/** Cap preview long-edge so huge 4K files stay interactive; export still uses native size. */
+const MAX_PREVIEW_EDGE = 1920;
 const ZOOM_STEPS = [0.25, 0.35, 0.5, 0.75, 1, 1.25, 1.5, 2];
+
+function evenDim(n) {
+  const v = Math.max(2, Math.round(n));
+  return v % 2 === 0 ? v : v - 1;
+}
+
+/** Stage size preserving aspect ratio of source media. */
+function computeStageSize(mw, mh) {
+  if (!mw || !mh) return { w: 800, h: 450 };
+  let w = mw;
+  let h = mh;
+  const long = Math.max(w, h);
+  if (long > MAX_PREVIEW_EDGE) {
+    const s = MAX_PREVIEW_EDGE / long;
+    w *= s;
+    h *= s;
+  }
+  return { w: evenDim(w), h: evenDim(h) };
+}
+
+function applyCanvasSize(w, h) {
+  if (els.canvas) {
+    els.canvas.width = w;
+    els.canvas.height = h;
+  }
+  if (els.stage) {
+    els.stage.style.width = `${w}px`;
+    els.stage.style.height = `${h}px`;
+  }
+}
+
+function defaultCornerGemini(w, h) {
+  const size = Math.max(36, Math.round(Math.min(w, h) * 0.07));
+  const inset = Math.max(8, Math.round(Math.min(w, h) * 0.025));
+  return {
+    shape: "gemini",
+    name: "Gemini sparkle",
+    x: w - size * 0.75 - inset,
+    y: h - size * 0.75 - inset,
+    w: size,
+    h: size,
+    rotation: 0,
+    feather: 10,
+    opacity: 100,
+    lockedAspect: true,
+    locked: false,
+    visible: true,
+  };
+}
+
+/**
+ * Resize edit stage to match media aspect ratio.
+ * @param {number} mw
+ * @param {number} mh
+ * @param {{ resetMasks?: boolean }} [opts]
+ */
+function resizeStageToMedia(mw, mh, { resetMasks = true } = {}) {
+  const { w, h } = computeStageSize(mw, mh);
+  stageW = w;
+  stageH = h;
+  applyCanvasSize(w, h);
+
+  if (resetMasks) {
+    const prev = getState().masks || [];
+    for (const m of prev) deletePaint(m.id);
+    setState(
+      {
+        masks: [],
+        activeMaskId: null,
+        history: [],
+        future: [],
+        eraseApplied: false,
+        tool: "gemini",
+      },
+      { silent: true },
+    );
+    addMask(defaultCornerGemini(w, h), { recordHistory: false });
+  }
+}
+
+function scaleMaskCoords(mask, sx, sy) {
+  return {
+    ...mask,
+    x: mask.x * sx,
+    y: mask.y * sy,
+    w: mask.w * sx,
+    h: mask.h * sy,
+    feather: Math.max(0, mask.feather * Math.min(sx, sy)),
+  };
+}
+
+/** Scale brush paint buffers in-place to a new size (for full-res export). */
+function scalePaintBuffersTo(masks, toW, toH) {
+  for (const mask of masks) {
+    if (mask.shape !== "brush") continue;
+    const src = getPaintCanvas(mask.id);
+    if (!src) {
+      getPaintBuffer(mask.id, toW, toH);
+      continue;
+    }
+    const tmp = document.createElement("canvas");
+    tmp.width = toW;
+    tmp.height = toH;
+    tmp.getContext("2d").drawImage(src, 0, 0, src.width, src.height, 0, 0, toW, toH);
+    const buf = getPaintBuffer(mask.id, toW, toH);
+    buf.ctx.clearRect(0, 0, toW, toH);
+    buf.ctx.drawImage(tmp, 0, 0);
+  }
+}
+
+function nativeOutputSize(media, videoEl, imageEl) {
+  let w = media.width;
+  let h = media.height;
+  if (media.type === "video" && videoEl?.videoWidth) {
+    w = videoEl.videoWidth;
+    h = videoEl.videoHeight;
+  } else if (media.type === "image" && imageEl?.naturalWidth) {
+    w = imageEl.naturalWidth;
+    h = imageEl.naturalHeight;
+  }
+  return { w: evenDim(w), h: evenDim(h) };
+}
 
 let els = {};
 let drag = null;
@@ -100,8 +226,8 @@ function cacheElements(root) {
     exportBtnLabel: root.querySelector("#export-btn-label"),
     exportHint: root.querySelector("#export-hint"),
   };
-  els.canvas.width = STAGE_W;
-  els.canvas.height = STAGE_H;
+  els.canvas.width = stageW;
+  els.canvas.height = stageH;
   els.ctx = els.canvas.getContext("2d");
 }
 
@@ -164,7 +290,7 @@ function bindGlobalActions(root) {
         });
         break;
       case "add-mask":
-        addMask({ shape: "ellipse", x: STAGE_W / 2, y: STAGE_H / 2, w: 220, h: 140, rotation: 0 });
+        addMask({ shape: "ellipse", x: stageW / 2, y: stageH / 2, w: 220, h: 140, rotation: 0 });
         setState({ tool: "ellipse", eraseApplied: true });
         break;
       case "add-brush-mask":
@@ -255,14 +381,14 @@ function addBrushMask() {
   const mask = addMask({
     shape: "brush",
     name: `Brush ${getState().masks.filter((m) => m.shape === "brush").length + 1}`,
-    x: STAGE_W / 2,
-    y: STAGE_H / 2,
-    w: STAGE_W,
-    h: STAGE_H,
+    x: stageW / 2,
+    y: stageH / 2,
+    w: stageW,
+    h: stageH,
     rotation: 0,
     feather: 12,
   });
-  getPaintBuffer(mask.id, STAGE_W, STAGE_H);
+  getPaintBuffer(mask.id, stageW, stageH);
   setState({ tool: "brush", eraseApplied: true });
 }
 
@@ -276,8 +402,8 @@ function bindTools() {
       if (active?.shape === "brush") {
         addMask({
           shape: tool,
-          x: tool === "gemini" ? STAGE_W - 48 : STAGE_W / 2,
-          y: tool === "gemini" ? STAGE_H - 48 : STAGE_H / 2,
+          x: tool === "gemini" ? stageW - 48 : stageW / 2,
+          y: tool === "gemini" ? stageH - 48 : stageH / 2,
           w: tool === "gemini" ? 56 : 220,
           h: tool === "gemini" ? 56 : 140,
           rotation: 0,
@@ -376,8 +502,8 @@ function bindPresets(root) {
         rotation: 0,
         feather: 10,
         lockedAspect: true,
-        x: corner ? STAGE_W - size * 0.75 - 12 : STAGE_W / 2,
-        y: corner ? STAGE_H - size * 0.75 - 12 : STAGE_H / 2,
+        x: corner ? stageW - size * 0.75 - 12 : stageW / 2,
+        y: corner ? stageH - size * 0.75 - 12 : stageH / 2,
         name: corner ? "Gemini corner" : "Gemini sparkle",
       };
       if (active?.shape === "brush") {
@@ -396,8 +522,8 @@ function bindPresets(root) {
           w: type === "rect" ? 280 : 300,
           h: type === "rect" ? 160 : 200,
           rotation: type === "rect" ? 0 : 15,
-          x: STAGE_W / 2,
-          y: STAGE_H / 2,
+          x: stageW / 2,
+          y: stageH / 2,
         },
         { recordHistory: false },
       );
@@ -406,7 +532,7 @@ function bindPresets(root) {
     }
     if (type === "ellipse") updateMask({ shape: "ellipse", w: 300, h: 200 });
     if (type === "rect") updateMask({ shape: "rect", w: 280, h: 160, rotation: 0 });
-    if (type === "center") updateMask({ x: STAGE_W / 2, y: STAGE_H / 2 });
+    if (type === "center") updateMask({ x: stageW / 2, y: stageH / 2 });
     if (type === "ellipse" || type === "rect") setState({ tool: type });
   });
 }
@@ -456,7 +582,7 @@ function bindCompareDivider() {
   els.compareDivider?.addEventListener("pointermove", (e) => {
     if (!compareDragging) return;
     const pt = stagePoint(e);
-    setState({ compareSplit: clamp(pt.x / STAGE_W, 0.05, 0.95) }, { silent: true });
+    setState({ compareSplit: clamp(pt.x / stageW, 0.05, 0.95) }, { silent: true });
     syncCompareDivider(getState());
   });
   els.compareDivider?.addEventListener("pointerup", () => {
@@ -494,8 +620,8 @@ function stagePoint(e) {
   const rect = els.stage.getBoundingClientRect();
   if (!rect.width || !rect.height) return { x: 0, y: 0 };
   return {
-    x: ((e.clientX - rect.left) / rect.width) * STAGE_W,
-    y: ((e.clientY - rect.top) / rect.height) * STAGE_H,
+    x: ((e.clientX - rect.left) / rect.width) * stageW,
+    y: ((e.clientY - rect.top) / rect.height) * stageH,
   };
 }
 
@@ -579,7 +705,7 @@ function ensureBrushTarget() {
   if (!active || active.shape !== "brush") {
     addBrushMask();
   } else {
-    getPaintBuffer(active.id, STAGE_W, STAGE_H);
+    getPaintBuffer(active.id, stageW, stageH);
   }
 }
 
@@ -622,8 +748,8 @@ function onPointerMove(e) {
   if (drag.mode === "move") {
     updateMask(
       {
-        x: clamp(o.x + dx, 0, STAGE_W),
-        y: clamp(o.y + dy, 0, STAGE_H),
+        x: clamp(o.x + dx, 0, stageW),
+        y: clamp(o.y + dy, 0, stageH),
       },
       opts,
     );
@@ -735,7 +861,7 @@ function fitStageToView() {
   const pad = isCompactLayout() ? 12 : 24;
   const availW = Math.max(100, wrap.clientWidth - pad);
   const availH = Math.max(100, wrap.clientHeight - pad);
-  const scale = Math.min(availW / STAGE_W, availH / STAGE_H, 2);
+  const scale = Math.min(availW / stageW, availH / stageH, 2);
   const zoom = Math.max(0.2, Math.round(scale * 100) / 100);
   setState({ zoom });
 }
@@ -758,7 +884,7 @@ function nudgeZoom(dir) {
 }
 
 async function loadDemoMedia() {
-  const demo = createDemoBitmap(STAGE_W, STAGE_H);
+  const demo = createDemoBitmap(stageW, stageH);
   els.image.src = demo;
   els.image.classList.remove("hidden");
   els.video.classList.add("hidden");
@@ -768,8 +894,8 @@ async function loadDemoMedia() {
       name: "demo_city.png",
       type: "image",
       url: demo,
-      width: STAGE_W,
-      height: STAGE_H,
+      width: stageW,
+      height: stageH,
       fps: 24,
       duration: 90,
     },
@@ -831,6 +957,9 @@ async function loadFile(file) {
       els.video.onloadedmetadata = resolve;
       els.video.onerror = reject;
     });
+    const mw = els.video.videoWidth || 800;
+    const mh = els.video.videoHeight || 450;
+    resizeStageToMedia(mw, mh, { resetMasks: true });
     setState({
       playing: false,
       playhead: 0,
@@ -839,8 +968,8 @@ async function loadFile(file) {
         name: file.name,
         type: "video",
         url,
-        width: els.video.videoWidth,
-        height: els.video.videoHeight,
+        width: mw,
+        height: mh,
         fps: 24,
         duration: els.video.duration || 1,
       },
@@ -853,6 +982,9 @@ async function loadFile(file) {
     els.image.classList.remove("hidden");
     els.image.src = url;
     await els.image.decode().catch(() => {});
+    const mw = els.image.naturalWidth || 800;
+    const mh = els.image.naturalHeight || 450;
+    resizeStageToMedia(mw, mh, { resetMasks: true });
     setState({
       playing: false,
       playhead: 0,
@@ -861,8 +993,8 @@ async function loadFile(file) {
         name: file.name,
         type: "image",
         url,
-        width: els.image.naturalWidth,
-        height: els.image.naturalHeight,
+        width: mw,
+        height: mh,
         fps: 24,
         duration: 90,
       },
@@ -959,7 +1091,7 @@ function renderFrame() {
   if (source && els.ctx) {
     if (useCanvas) {
       const compareSplit = state.compareMode ? state.compareSplit : null;
-      drawErasedFrame(els.ctx, source, state.masks, STAGE_W, STAGE_H, {
+      drawErasedFrame(els.ctx, source, state.masks, stageW, stageH, {
         compareSplit,
         filters: state.filters,
         filterScope: state.filterScope,
@@ -968,7 +1100,7 @@ function renderFrame() {
       els.image.style.opacity = "0";
       els.video.style.opacity = "0";
     } else {
-      els.ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+      els.ctx.clearRect(0, 0, stageW, stageH);
       els.image.style.opacity = "1";
       els.video.style.opacity = "1";
     }
@@ -1020,7 +1152,7 @@ function renderMaskOverlay(state) {
         const active = mask.id === activeMaskId;
         const showHandles = active && !hideHandles && !mask.locked;
         if (mask.shape === "brush") {
-          return `<canvas data-brush-overlay="${mask.id}" class="absolute inset-0 w-full h-full pointer-events-none" width="${STAGE_W}" height="${STAGE_H}" style="opacity:${clamp(mask.opacity / 100, 0.25, 0.9)}"></canvas>`;
+          return `<canvas data-brush-overlay="${mask.id}" class="absolute inset-0 w-full h-full pointer-events-none" width="${stageW}" height="${stageH}" style="opacity:${clamp(mask.opacity / 100, 0.25, 0.9)}"></canvas>`;
         }
         return renderShapeOverlay(mask, showHandles);
       })
@@ -1036,9 +1168,9 @@ function renderMaskOverlay(state) {
       const paint = getPaintCanvas(mask.id);
       if (!canvas || !paint) continue;
       const ctx = canvas.getContext("2d");
-      ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+      ctx.clearRect(0, 0, stageW, stageH);
       ctx.fillStyle = "rgba(167, 139, 250, 0.45)";
-      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+      ctx.fillRect(0, 0, stageW, stageH);
       ctx.globalCompositeOperation = "destination-in";
       ctx.drawImage(paint, 0, 0);
       ctx.globalCompositeOperation = "source-over";
@@ -1183,8 +1315,8 @@ function syncUI(state) {
   if (els.zoomLabel) els.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
 
   if (els.stage) {
-    els.stage.style.width = `${STAGE_W}px`;
-    els.stage.style.height = `${STAGE_H}px`;
+    els.stage.style.width = `${stageW}px`;
+    els.stage.style.height = `${stageH}px`;
     els.stage.style.transform = `scale(${state.zoom})`;
     els.stage.style.transformOrigin = "center center";
   }
@@ -1419,24 +1551,50 @@ async function exportResult() {
 
   const source = getSourceElement();
   const latest = getState();
-  if (source && els.ctx) {
-    drawErasedFrame(els.ctx, source, latest.masks, STAGE_W, STAGE_H, {
+  if (!source || !els.ctx) return;
+
+  const { w: outW, h: outH } = nativeOutputSize(latest.media, els.video, els.image);
+  const sx = outW / stageW;
+  const sy = outH / stageH;
+  const paintBackup = snapshotPaints(latest.masks.map((m) => m.id));
+  const exportMasks =
+    Math.abs(sx - 1) < 0.001 && Math.abs(sy - 1) < 0.001
+      ? latest.masks
+      : latest.masks.map((m) => scaleMaskCoords(m, sx, sy));
+
+  let exportCanvas = els.canvas;
+  let exportCtx = els.ctx;
+  let usedOffscreen = false;
+
+  try {
+    if (outW !== stageW || outH !== stageH) {
+      usedOffscreen = true;
+      exportCanvas = document.createElement("canvas");
+      exportCanvas.width = outW;
+      exportCanvas.height = outH;
+      exportCtx = exportCanvas.getContext("2d");
+      scalePaintBuffersTo(latest.masks, outW, outH);
+    }
+
+    drawErasedFrame(exportCtx, source, exportMasks, outW, outH, {
       compareSplit: null,
       filters: latest.filters,
       filterScope: latest.filterScope,
       applyErase: latest.eraseApplied || filtersAreActive(latest.filters),
     });
-  }
 
-  const mime = latest.exportFormat === "jpeg" ? "image/jpeg" : "image/png";
-  const ext = latest.exportFormat === "jpeg" ? "jpg" : "png";
-  els.canvas.toBlob(
-    (blob) => {
-      if (blob) downloadBlob(blob, `${latest.projectName || "maskedit"}.${ext}`);
-    },
-    mime,
-    0.92,
-  );
+    const mime = latest.exportFormat === "jpeg" ? "image/jpeg" : "image/png";
+    const ext = latest.exportFormat === "jpeg" ? "jpg" : "png";
+    exportCanvas.toBlob(
+      (blob) => {
+        if (blob) downloadBlob(blob, `${latest.projectName || "maskedit"}.${ext}`);
+      },
+      mime,
+      0.92,
+    );
+  } finally {
+    if (usedOffscreen) restorePaints(paintBackup);
+  }
 }
 
 function waitVideoSeeked(video) {
@@ -1478,8 +1636,8 @@ function showExportOverlay(show, title = "Exporting video…") {
 }
 
 /**
- * Frame-by-frame video export: locks current masks/filters/erase settings,
- * seeks through the full duration, draws each processed frame, encodes WebM.
+ * Frame-by-frame video export at the source video's native resolution / aspect ratio.
+ * Masks painted on the (possibly downscaled) preview stage are scaled to match.
  */
 async function exportVideoWebM() {
   const snapshot = getState();
@@ -1489,7 +1647,10 @@ async function exportVideoWebM() {
     return;
   }
 
-  const masks = structuredClone(snapshot.masks);
+  const { w: outW, h: outH } = nativeOutputSize(snapshot.media, video, els.image);
+  const sx = outW / stageW;
+  const sy = outH / stageH;
+
   const filters = structuredClone(snapshot.filters);
   const filterScope = snapshot.filterScope;
   const applyErase = snapshot.eraseApplied || filtersAreActive(filters);
@@ -1497,6 +1658,21 @@ async function exportVideoWebM() {
   const duration = snapshot.media.duration;
   const totalFrames = Math.max(1, Math.ceil(duration * fps));
   const frameDurationMs = Math.max(34, Math.round(1000 / fps));
+
+  const paintBackup = snapshotPaints(snapshot.masks.map((m) => m.id));
+  const exportMasks =
+    Math.abs(sx - 1) < 0.001 && Math.abs(sy - 1) < 0.001
+      ? structuredClone(snapshot.masks)
+      : structuredClone(snapshot.masks).map((m) => scaleMaskCoords(m, sx, sy));
+
+  const exportCanvas = document.createElement("canvas");
+  exportCanvas.width = outW;
+  exportCanvas.height = outH;
+  const exportCtx = exportCanvas.getContext("2d");
+
+  if (outW !== stageW || outH !== stageH) {
+    scalePaintBuffersTo(snapshot.masks, outW, outH);
+  }
 
   const wasMuted = video.muted;
   const prevOverlay = snapshot.showMaskOverlay;
@@ -1512,7 +1688,7 @@ async function exportVideoWebM() {
   });
   document.body.classList.add("exporting");
   document.body.classList.remove("props-open");
-  showExportOverlay(true, "Exporting video…");
+  showExportOverlay(true, `Exporting ${outW}×${outH}…`);
   setExportProgress(0, `0 / ${totalFrames} frames`);
 
   video.pause();
@@ -1522,24 +1698,23 @@ async function exportVideoWebM() {
   if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = "video/webm;codecs=vp8";
   if (!MediaRecorder.isTypeSupported(mimeType)) mimeType = "video/webm";
 
-  // Prefer manual frame push; fall back to timed captureStream
   let stream;
   let track;
   try {
-    stream = els.canvas.captureStream(0);
+    stream = exportCanvas.captureStream(0);
     track = stream.getVideoTracks()[0];
     if (typeof track.requestFrame !== "function") {
       stream.getTracks().forEach((t) => t.stop());
-      stream = els.canvas.captureStream(fps);
+      stream = exportCanvas.captureStream(fps);
       track = stream.getVideoTracks()[0];
     }
   } catch {
-    stream = els.canvas.captureStream(fps);
+    stream = exportCanvas.captureStream(fps);
     track = stream.getVideoTracks()[0];
   }
   const recorder = new MediaRecorder(stream, {
     mimeType,
-    videoBitsPerSecond: 8_000_000,
+    videoBitsPerSecond: Math.min(16_000_000, Math.max(4_000_000, outW * outH * fps * 0.12)),
   });
   const chunks = [];
   recorder.ondataavailable = (e) => {
@@ -1561,7 +1736,6 @@ async function exportVideoWebM() {
         await waitVideoSeeked(video);
       }
 
-      // Wait for decoded frame
       if (typeof video.requestVideoFrameCallback === "function") {
         await new Promise((resolve) => {
           const id = video.requestVideoFrameCallback(() => resolve());
@@ -1578,7 +1752,7 @@ async function exportVideoWebM() {
         await delay(16);
       }
 
-      drawErasedFrame(els.ctx, video, masks, STAGE_W, STAGE_H, {
+      drawErasedFrame(exportCtx, video, exportMasks, outW, outH, {
         compareSplit: null,
         filters,
         filterScope,
@@ -1592,7 +1766,7 @@ async function exportVideoWebM() {
       await delay(frameDurationMs);
 
       const pct = ((i + 1) / totalFrames) * 100;
-      setExportProgress(pct, `${i + 1} / ${totalFrames} frames · ${Math.round(pct)}%`);
+      setExportProgress(pct, `${i + 1} / ${totalFrames} · ${outW}×${outH} · ${Math.round(pct)}%`);
     }
 
     recorder.stop();
@@ -1614,6 +1788,7 @@ async function exportVideoWebM() {
     }
     alert("Video export failed. See console for details.");
   } finally {
+    restorePaints(paintBackup);
     track?.stop?.();
     stream.getTracks().forEach((t) => t.stop());
     video.muted = wasMuted;
