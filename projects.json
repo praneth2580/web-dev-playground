@@ -124,5 +124,16 @@
       "Video",
       "Mobile"
     ]
+  },
+  {
+    "name": "Analyze Me",
+    "description": "A witty personality analysis — pick your age group, answer 12 tailored questions, get deterministic scores across 6 dimensions and 10 archetypes.",
+    "path": "./analyze-me/index.html",
+    "tags": [
+      "Tool",
+      "Interactive",
+      "Personality",
+      "Mobile"
+    ]
   }
 ]
