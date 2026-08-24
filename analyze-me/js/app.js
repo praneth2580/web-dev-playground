@@ -150,7 +150,6 @@ async function onSelectAge(ageId, btn) {
   clearResultHash();
   state.resultHash = "";
   state.ageGroup = ageId;
-  state.questions = getQuestions(ageId);
 
   for (const el of els.ageOptions.querySelectorAll(".age-card")) {
     el.classList.toggle("is-selected", el === btn);
@@ -183,6 +182,10 @@ function renderQuestion(animate = true) {
   const step = state.index + 1;
 
   els.progressLabel.textContent = `Question ${pad(step)} / ${pad(total)}`;
+  const ageLabel = AGE_GROUPS.find((g) => g.id === state.ageGroup)?.label;
+  if (ageLabel && els.progressBar) {
+    els.progressBar.setAttribute("aria-label", `${ageLabel} quiz — question ${step} of ${total}`);
+  }
   const pct = (state.index / total) * 100;
   els.progressFill.style.width = `${pct}%`;
   els.progressBar.setAttribute("aria-valuenow", String(Math.round(pct)));
