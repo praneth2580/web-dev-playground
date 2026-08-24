@@ -17,7 +17,7 @@
     <meta property="og:title" content="Web Dev Playground - Interactive Projects & Tools">
     <meta property="og:description"
         content="Explore a collection of interactive web projects including games, visualizations, and productivity tools. Built with modern web technologies.">
-    <meta property="og:image" content="https://praneth2580.github.io/web-dev-playground/coupon-sheet/favicon.png">
+    <meta property="og:image" content="https://praneth2580.github.io/web-dev-playground/coupon-sheet/favicon.svg">
 
     <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image">
@@ -28,6 +28,7 @@
 
     <link rel="canonical" href="https://praneth2580.github.io/web-dev-playground/">
     <meta name="robots" content="index, follow">
+    <link rel="manifest" href="./site.webmanifest">
     <link rel="stylesheet" href="style.css">
     <!-- Google Fonts for premium typography -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -61,6 +62,7 @@
                 <li><a href="./coupon-sheet/index.html">Coupon Sheet</a></li>
                 <li><a href="./dart-calculator/index.html">Dart Calculator</a></li>
                 <li><a href="./net-atlas/index.html">NetAtlas</a></li>
+                <li><a href="./html-scraper/index.html">HTML Scraper Portal</a></li>
                 <li><a href="./html-scraper/instagram/index.html">Instagram Follower Graph</a></li>
                 <li><a href="./watermark-eraser/index.html">MaskEdit Pro</a></li>
                 <li><a href="./analyze-me/index.html">Analyze Me</a></li>
@@ -124,6 +126,40 @@
             }, 2000);
         }
 
+        function projectUrl(path) {
+            const base = 'https://praneth2580.github.io/web-dev-playground/';
+            const slug = path.replace(/^\.\//, '').replace(/index\.html$/, '');
+            return base + slug;
+        }
+
+        function injectStructuredData(projects) {
+            const script = document.createElement('script');
+            script.type = 'application/ld+json';
+            script.textContent = JSON.stringify({
+                '@context': 'https://schema.org',
+                '@graph': [
+                    {
+                        '@type': 'WebSite',
+                        name: 'Web Dev Playground',
+                        url: 'https://praneth2580.github.io/web-dev-playground/',
+                        description: 'A collection of interactive web development projects, tools, and games built with vanilla JavaScript.'
+                    },
+                    {
+                        '@type': 'ItemList',
+                        name: 'Web Dev Playground Projects',
+                        itemListElement: projects.map((project, index) => ({
+                            '@type': 'ListItem',
+                            position: index + 1,
+                            name: project.name,
+                            description: project.description,
+                            url: projectUrl(project.path)
+                        }))
+                    }
+                ]
+            });
+            document.head.appendChild(script);
+        }
+
         async function loadProjects() {
             const loader = document.getElementById('loader');
             const intervalId = cycleLoaderText();
@@ -138,6 +174,7 @@
                 ]);
 
                 const projects = await response.json();
+                injectStructuredData(projects);
                 const grid = document.getElementById('project-grid');
 
                 projects.forEach((project, index) => {

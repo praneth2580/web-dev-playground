@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /data-sheets%20(copy)/
+Disallow: /data-sheets (copy)/
 
 Sitemap: https://praneth2580.github.io/web-dev-playground/sitemap.xml

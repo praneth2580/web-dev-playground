@@ -1,0 +1,18 @@
+{
+  "name": "Web Dev Playground",
+  "short_name": "Playground",
+  "description": "Interactive web development projects, tools, and games built with vanilla JavaScript.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./coupon-sheet/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
