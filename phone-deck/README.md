@@ -37,7 +37,9 @@ Phone Deck isn't laid out like a normal mobile app. It follows the published in-
 
 ## Setup
 
-1. **Build and install the bridge** (Android 8.0+; hang-up needs Android 9+):
+1. **Install the bridge** (Android 8.0+; hang-up needs Android 9+):
+   - **Download:** [`downloads/phone-deck-bridge.apk`](downloads/phone-deck-bridge.apk) (v1.0.0, about 1 MB, SHA-256 `9b4d87a02476a75146f9634ee5ae637ef75537bbdda133a7c241101aae0e6a28`). Open it on the phone and allow *Install unknown apps* for your browser when Android asks. It's a debug-signed build, so Play Protect may warn about an unknown developer.
+   - **Or build it yourself:**
    ```bash
    cd phone-deck/android-bridge
    ./gradlew assembleDebug          # needs the Android SDK (Android Studio installs it)
