@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Local WebSocket server on 127.0.0.1 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Volume / ringer / mic mute / speakerphone -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- Call state + answer / end calls -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <!-- Ask to be exempt from battery optimisation so the bridge stays reachable -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Access-request prompts and the "app connected" indicator -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Hide other apps' overlays on the approval screen (anti-tapjacking, Android 12+) -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+
+    <!-- Show real app names/icons for media sessions (Android 11+ package visibility).
+         Fine for a sideloaded utility; a Play Store build would use <queries> instead. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="Phone Deck Bridge"
+        android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Approve / deny an app's access request. Not exported: only our notification opens it. -->
+        <activity
+            android:name=".ApprovalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="dev.playground.phonedeck.approval" />
+
+        <receiver
+            android:name=".DeckReceiver"
+            android:exported="false" />
+
+        <!-- Hosts the bridge. Notification access is what lets Android hand us every app's
+             media session; the system keeps this service bound, so the bridge stays alive. -->
+        <service
+            android:name=".DeckListenerService"
+            android:exported="true"
+            android:label="Phone Deck Bridge"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="description"
+    content="Phone Deck — a driving-first, single-screen AMOLED remote for your Android phone's media, volume and calls. Huge one-tap controls; no menus while driving." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://praneth2580.github.io/web-dev-playground/phone-deck/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://praneth2580.github.io/web-dev-playground/phone-deck/" />
+  <meta property="og:title" content="Phone Deck — media, volume & call remote" />
+  <meta property="og:description"
+    content="Control any app's playback, every volume stream and phone calls from one always-on, true-black screen." />
+  <meta property="og:image" content="https://praneth2580.github.io/web-dev-playground/phone-deck/icons/icon-512.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <title>Phone Deck — media, volume & call remote</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script>
+    // Apply theme before first paint to avoid a white flash on AMOLED screens.
+    try {
+      const s = JSON.parse(localStorage.getItem('phone-deck:settings:v1') || '{}');
+      const t = s.theme || 'amoled';
+      const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.dataset.theme = t === 'system' ? (dark ? 'amoled' : 'light') : t;
+      if (s.accent) document.documentElement.style.setProperty('--accent', s.accent);
+    } catch (e) { document.documentElement.dataset.theme = 'amoled'; }
+  </script>
+</head>
+
+<body>
+  <!-- Icon sprite (stroke icons, 24×24) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.5" height="16" rx="1.3" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4.5" height="16" rx="1.3" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18.5 5.2v13.6a.9.9 0 0 1-1.4.75L7.6 12.75a.9.9 0 0 1 0-1.5l9.5-6.8a.9.9 0 0 1 1.4.75z" fill="currentColor" stroke="none"/><rect x="4.5" y="5" width="2.6" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="M5.5 5.2v13.6a.9.9 0 0 0 1.4.75l9.5-6.8a.9.9 0 0 0 0-1.5L6.9 4.45a.9.9 0 0 0-1.4.75z" fill="currentColor" stroke="none"/><rect x="16.9" y="5" width="2.6" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-rew" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 3.5V8h4.5"/><text x="12.5" y="15.6" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui,sans-serif">10</text></symbol>
+      <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3.5V8H16"/><text x="11.5" y="15.6" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui,sans-serif">10</text></symbol>
+      <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18.2 6.3a8 8 0 0 1 0 11.4"/></symbol>
+      <symbol id="i-vol-low" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/></symbol>
+      <symbol id="i-vol-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></symbol>
+      <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M8.6 5.9A6 6 0 0 1 18 11v4"/><path d="M6 11v5l-1.5 2H17"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/><path d="M3.5 3.5l17 17"/></symbol>
+      <symbol id="i-vibrate" viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="1.8"/><path d="M4.5 8.5v7M2 10.5v3M19.5 8.5v7M22 10.5v3"/></symbol>
+      <symbol id="i-notif" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="16.5" cy="7.5" r="2.6" fill="currentColor" stroke="none"/><path d="M8 12h6M8 15.5h8"/></symbol>
+      <symbol id="i-alarm" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 2"/><path d="M4 5.5 6.5 3M20 5.5 17.5 3"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5.2 3.5h3.3l1.6 4.2-2.2 1.5a11 11 0 0 0 5 5l1.5-2.2 4.2 1.6v3.3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 3.2 5.7a2 2 0 0 1 2-2.2z"/></symbol>
+      <symbol id="i-phone-fill" viewBox="0 0 24 24"><path d="M5.2 3.5h3.3l1.6 4.2-2.2 1.5a11 11 0 0 0 5 5l1.5-2.2 4.2 1.6v3.3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 3.2 5.7a2 2 0 0 1 2-2.2z" fill="currentColor"/></symbol>
+      <symbol id="i-hangup" viewBox="0 0 24 24"><path d="M2.6 14.3c5.4-5 13.4-5 18.8 0l-.1 2.6a1.6 1.6 0 0 1-2 1.4l-3-.9-.5-3.2a9.6 9.6 0 0 0-7.6 0l-.5 3.2-3 .9a1.6 1.6 0 0 1-2-1.4z" fill="currentColor"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+      <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M15 10V6a3 3 0 0 0-5.6-1.5"/><path d="M9 9v2a3 3 0 0 0 4.6 2.5"/><path d="M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.5 11a6.4 6.4 0 0 1-.6 2.7M12 17.5V21"/><path d="M3.5 3.5l17 17"/></symbol>
+      <symbol id="i-speaker" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="3"/><circle cx="12" cy="14.5" r="3.5"/><circle cx="12" cy="6.8" r="1.2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.7 7.7 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10 5.2A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.4M6.4 6.5C3.6 8.3 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 4.6-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3.5 3.5l17 17"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2.5V7M15 2.5V7"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4.5"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M6 3v6M6 13v8M12 3v10M12 17v4M18 3v3M18 10v11"/><circle cx="6" cy="11" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="18" cy="8" r="2"/></symbol>
+      <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 16.5V12l2-5.2A2 2 0 0 1 8.9 5.5h6.2a2 2 0 0 1 1.9 1.3L19 12v4.5"/><path d="M3.5 12h17v4.5h-17z"/><path d="M6 16.5V19M18 16.5V19"/><circle cx="7.5" cy="14.2" r=".9" fill="currentColor"/><circle cx="16.5" cy="14.2" r=".9" fill="currentColor"/></symbol>
+    </defs>
+  </svg>
+
+  <!--
+    DRIVING SURFACE — everything needed while driving lives on this one screen.
+    No tabs, menus, lists, sliders or text entry here. Every action is a single tap on a
+    target far above the 76 dp in-car minimum. Things that need attention (choosing the
+    source app, the sound mixer, ringer mode, seeking, settings) are parked-only.
+  -->
+  <div id="app" class="deck" data-mode="media">
+    <header class="strip">
+      <p id="clock" class="clock" aria-label="Time">--:--</p>
+      <button id="link-chip" class="link" type="button" aria-live="polite">
+        <i class="dot" aria-hidden="true"></i><span id="link-label">Connecting…</span>
+      </button>
+      <span id="moving-pill" class="moving" hidden><svg class="i"><use href="#i-car" /></svg>Driving</span>
+      <button id="park-btn" class="park" type="button" aria-label="Settings — press and hold">
+        <svg class="i"><use href="#i-gear" /></svg>
+        <svg class="hold-ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" /></svg>
+      </button>
+    </header>
+
+    <!-- Glance zone: what's playing / who's calling. Large type, max 2 lines, no motion. -->
+    <section id="glance" class="glance" aria-live="polite">
+      <div class="thumb"><img id="art-img" alt="" hidden /><svg class="i thumb-glyph"><use href="#i-music" /></svg></div>
+      <div class="glance-text">
+        <p id="kicker" class="kicker">No media app</p>
+        <h1 id="title" class="primary">Nothing playing</h1>
+        <p id="subtitle" class="secondary">Start music in any app</p>
+      </div>
+      <div class="line" aria-hidden="true"><i id="line-fill"></i></div>
+      <p id="swipe-hint" class="swipe-hint" aria-hidden="true">‹ swipe for previous · next ›</p>
+    </section>
+
+    <!-- Control pad: tiles change with the mode (media / ringing / call), never the page. -->
+    <section id="pad" class="pad" aria-label="Controls">
+      <!-- media -->
+      <button class="tile t-prev" data-act="prev" data-mode-only="media" type="button">
+        <svg class="i"><use href="#i-prev" /></svg><span>Previous</span>
+      </button>
+      <button id="play-btn" class="tile t-main" data-act="toggle" data-mode-only="media" type="button">
+        <svg class="i"><use href="#i-play" /></svg><span>Play</span>
+      </button>
+      <button class="tile t-next" data-act="next" data-mode-only="media" type="button">
+        <svg class="i"><use href="#i-next" /></svg><span>Next</span>
+      </button>
+
+      <!-- ringing -->
+      <button id="ring-decline" class="tile t-decline" data-act="decline" data-mode-only="ringing" type="button">
+        <svg class="i"><use href="#i-hangup" /></svg><span>Decline</span>
+      </button>
+      <button id="ring-answer" class="tile t-answer" data-act="answer" data-mode-only="ringing" type="button">
+        <svg class="i"><use href="#i-phone-fill" /></svg><span>Answer</span>
+      </button>
+      <button id="ring-silence" class="tile t-silence" data-act="silence" data-mode-only="ringing" type="button">
+        <svg class="i"><use href="#i-bell-off" /></svg><span>Silence</span>
+      </button>
+
+      <!-- call -->
+      <button id="call-mute" class="tile t-mute" data-act="mute" data-mode-only="call" type="button" aria-pressed="false">
+        <svg class="i"><use href="#i-mic" /></svg><span>Mute</span>
+      </button>
+      <button id="call-end" class="tile t-end" data-act="end" data-mode-only="call" type="button">
+        <svg class="i"><use href="#i-hangup" /></svg><span>End call</span>
+      </button>
+      <button id="call-speaker" class="tile t-speaker" data-act="speaker" data-mode-only="call" type="button" aria-pressed="false">
+        <svg class="i"><use href="#i-speaker" /></svg><span>Speaker</span>
+      </button>
+
+      <!-- volume: always present (media volume, or call volume during a call). Hold to repeat. -->
+      <button class="tile t-vdown" data-act="vol-down" type="button">
+        <svg class="i"><use href="#i-minus" /></svg>
+        <span class="vol-label"><b class="vol-name">Volume</b><b class="vol-num">–</b></span>
+        <i class="segs" aria-hidden="true"></i>
+      </button>
+      <button class="tile t-vup" data-act="vol-up" type="button">
+        <svg class="i"><use href="#i-plus" /></svg>
+        <span class="vol-label"><b class="vol-name">Volume</b><b class="vol-num">–</b></span>
+        <i class="segs" aria-hidden="true"></i>
+      </button>
+    </section>
+  </div>
+
+  <!-- Peripheral confirmation: a big glyph + word, readable without focusing on the screen. -->
+  <div id="flash" class="flash" aria-hidden="true"><svg class="i"><use href="#i-play" /></svg><span></span></div>
+
+  <!-- Pairing (only before driving) -->
+  <section id="setup" class="setup" hidden>
+    <div class="setup-card">
+      <div class="setup-icon"><svg class="i"><use href="#i-plug" /></svg></div>
+      <h2>Connect the bridge</h2>
+      <p class="muted">Browsers can't reach other apps' music or your calls on their own. The tiny
+        <strong>Phone Deck Bridge</strong> app runs on the same phone and hands those controls to apps you approve —
+        nothing leaves the device. <strong>Set this up before you drive.</strong></p>
+      <ol class="steps">
+        <li>Install <strong>Phone Deck Bridge</strong> (see <a href="https://github.com/praneth2580/web-dev-playground/tree/main/phone-deck#setup" target="_blank" rel="noopener">setup guide</a>) and grant its permissions.</li>
+        <li>Tap <strong>Open Phone Deck</strong> in the bridge — or request access below.</li>
+        <li>Approve on your phone after checking the code matches.</li>
+      </ol>
+      <div id="pair-wait" class="pair-wait" hidden>
+        <p class="muted">Check the notification on your phone and allow access only if it shows</p>
+        <p id="pair-code" class="pair-code">––– –––</p>
+        <p id="pair-expiry" class="muted small"></p>
+        <button id="pair-cancel" class="btn btn-ghost" type="button">Cancel</button>
+      </div>
+      <form id="pair-form" class="pair-form" autocomplete="off">
+        <div id="pair-start" class="pair-start">
+          <label class="field">
+            <span>Bridge port</span>
+            <input id="pair-port" name="port" inputmode="numeric" pattern="[0-9]*" placeholder="8765" />
+          </label>
+          <button class="btn btn-primary" type="submit">Request access</button>
+        </div>
+      </form>
+      <p id="setup-status" class="setup-status muted" role="status"></p>
+      <button id="demo-btn" class="btn btn-ghost" type="button">Try the demo instead</button>
+    </div>
+  </section>
+
+  <!-- Settings & parked-only controls (press-and-hold the gear; locked while moving if enabled) -->
+  <dialog id="settings" class="sheet">
+    <div class="sheet-head">
+      <h2>Parked controls</h2>
+      <button class="icon-btn" data-close type="button" aria-label="Close"><svg class="i"><use href="#i-x" /></svg></button>
+    </div>
+    <p class="sheet-note"><svg class="i"><use href="#i-car" /></svg> For use when parked. Everything you need while driving is on the main screen.</p>
+
+    <div class="set-group">
+      <h3>Media source</h3>
+      <ul id="session-list" class="session-list"></ul>
+    </div>
+
+    <div class="set-group" data-scope="volume">
+      <h3>Sound</h3>
+      <div class="ringer" role="radiogroup" aria-label="Ringer mode">
+        <button class="seg" data-ringer="normal" role="radio" type="button"><svg class="i"><use href="#i-bell" /></svg><span>Sound</span></button>
+        <button class="seg" data-ringer="vibrate" role="radio" type="button"><svg class="i"><use href="#i-vibrate" /></svg><span>Vibrate</span></button>
+        <button class="seg" data-ringer="silent" role="radio" type="button"><svg class="i"><use href="#i-bell-off" /></svg><span>Silent</span></button>
+      </div>
+      <div id="mixer" class="mixer"></div>
+    </div>
+
+    <div class="set-group" data-scope="media">
+      <h3>Seek</h3>
+      <div id="seek" class="slider slider-seek" role="slider" aria-label="Seek" tabindex="0">
+        <div class="track"><div class="fill"></div></div>
+        <div class="thumb"></div>
+      </div>
+      <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+    </div>
+
+    <div class="set-group">
+      <h3>Driving</h3>
+      <div class="set-row">
+        <span>Lock this panel while moving<small>Uses GPS speed. Nothing is stored or sent anywhere.</small></span>
+        <label class="switch"><input type="checkbox" data-setting="motionLock" /><i></i></label>
+      </div>
+      <div class="set-row">
+        <span>Swipe for previous / next<small>Swipe across the song info — no aiming needed.</small></span>
+        <label class="switch"><input type="checkbox" data-setting="swipe" /><i></i></label>
+      </div>
+      <div class="set-row">
+        <span>Haptic confirmation</span>
+        <label class="switch"><input type="checkbox" data-setting="haptics" /><i></i></label>
+      </div>
+      <div class="set-row">
+        <span>Show album art</span>
+        <label class="switch"><input type="checkbox" data-setting="showArt" /><i></i></label>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>Display</h3>
+      <div class="set-row">
+        <span>Theme</span>
+        <div class="seg-set" data-setting="theme">
+          <button data-value="amoled" type="button">AMOLED</button>
+          <button data-value="dim" type="button">Dim</button>
+          <button data-value="light" type="button">Light</button>
+          <button data-value="system" type="button">Auto</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>Accent</span>
+        <div id="accents" class="accents"></div>
+      </div>
+      <div class="set-row">
+        <span>Full screen</span>
+        <button id="fullscreen-btn" class="btn btn-small" type="button"><svg class="i"><use href="#i-expand" /></svg> Toggle</button>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>Always on</h3>
+      <div class="set-row">
+        <span>Keep screen on</span>
+        <div class="seg-set" data-setting="keepAwake">
+          <button data-value="off" type="button">Off</button>
+          <button data-value="on" type="button">Always</button>
+          <button data-value="charging" type="button">Charging</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>Dim when idle<small>Controls keep working — the first tap acts immediately.</small></span>
+        <div class="seg-set" data-setting="ambientAfter">
+          <button data-value="0" type="button">Never</button>
+          <button data-value="30" type="button">30s</button>
+          <button data-value="60" type="button">1m</button>
+          <button data-value="180" type="button">3m</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>Burn-in protection</span>
+        <label class="switch"><input type="checkbox" data-setting="burnIn" /><i></i></label>
+      </div>
+      <p id="wake-note" class="muted small"></p>
+    </div>
+
+    <div class="set-group">
+      <h3>Bridge</h3>
+      <div class="set-row">
+        <span>Demo mode</span>
+        <label class="switch"><input type="checkbox" data-setting="demo" /><i></i></label>
+      </div>
+      <div class="set-row" id="demo-call-row" hidden>
+        <span>Simulate a call</span>
+        <button id="demo-call-btn" class="btn btn-small" type="button"><svg class="i"><use href="#i-phone" /></svg> Ring</button>
+      </div>
+      <div class="set-row">
+        <span>Pairing</span>
+        <button id="unpair-btn" class="btn btn-small" type="button">Forget &amp; re-pair</button>
+      </div>
+      <p id="bridge-info" class="muted small"></p>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+
+</html>

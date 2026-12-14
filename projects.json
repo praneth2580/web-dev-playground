@@ -135,5 +135,16 @@
       "Personality",
       "Mobile"
     ]
+  },
+  {
+    "name": "Phone Deck",
+    "description": "Driving-first, single-screen AMOLED remote for your phone's media (any app), volume and calls — huge one-tap controls, no menus while driving — via a tiny local Android bridge.",
+    "path": "./phone-deck/index.html",
+    "tags": [
+      "PWA",
+      "Tool",
+      "Mobile",
+      "Android"
+    ]
   }
 ]
