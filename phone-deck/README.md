@@ -1,6 +1,6 @@
 # Phone Deck
 
-**[Live demo](https://praneth2580.github.io/web-dev-playground/phone-deck/#demo) · [Download the bridge APK](downloads/phone-deck-bridge.apk) · [Integration guide](PROTOCOL.md)**
+**[Live demo](https://praneth2580.github.io/web-dev-playground/phone-deck/#demo) · [Download the bridge APK](https://github.com/praneth2580/web-dev-playground/releases/tag/phone-deck-bridge-v1.0.0) · [Integration guide](PROTOCOL.md)**
 
 A driving-first, single-screen, true-black remote for your Android phone. It controls the **media of whatever app is playing** (Spotify, YouTube, podcasts, anything with a media session), **volume** plus ringer mode, and **phone calls** (answer, decline, hang up, mute, speaker). It isn't a music player. Everything you need while driving is one tap on one screen, and everything else waits until you're parked.
 
@@ -65,7 +65,7 @@ Phone Deck isn't laid out like a normal mobile app. It follows the published in-
 ## Setup
 
 1. **Install the bridge** (Android 8.0+; hang-up needs Android 9+):
-   - **Download:** [`downloads/phone-deck-bridge.apk`](downloads/phone-deck-bridge.apk) (v1.0.0, about 1 MB, SHA-256 `9b4d87a02476a75146f9634ee5ae637ef75537bbdda133a7c241101aae0e6a28`). Open it on the phone and allow *Install unknown apps* for your browser when Android asks. It's a debug-signed build, so Play Protect may warn about an unknown developer.
+   - **Download:** the APK from the [GitHub release](https://github.com/praneth2580/web-dev-playground/releases/tag/phone-deck-bridge-v1.0.0), or [`downloads/phone-deck-bridge.apk`](downloads/phone-deck-bridge.apk) in this repo (v1.0.0, about 1 MB, SHA-256 `9b4d87a02476a75146f9634ee5ae637ef75537bbdda133a7c241101aae0e6a28`). Open it on the phone and allow *Install unknown apps* for your browser when Android asks. It's a debug-signed build, so Play Protect may warn about an unknown developer.
    - **Or build it yourself:**
    ```bash
    cd phone-deck/android-bridge
@@ -130,7 +130,11 @@ phone-deck/
    cp app/build/outputs/apk/debug/app-debug.apk ../downloads/phone-deck-bridge.apk
    sha256sum ../downloads/phone-deck-bridge.apk
    ```
-3. Update the version and SHA-256 in **Setup** above, then commit.
+3. Update the version, SHA-256 and release link in **Setup** above, then commit and push.
+4. Tag the commit to publish a GitHub Release. The [release workflow](../.github/workflows/phone-deck-bridge-release.yml) attaches the APK and writes the release notes. The tag must match `versionName`:
+   ```bash
+   git tag phone-deck-bridge-v1.0.1 && git push origin phone-deck-bridge-v1.0.1
+   ```
 
 Android only installs an update over an existing copy if it's signed with the **same key**. The published APK is signed with the default debug key of the machine that built it. To publish from somewhere else, or through an app store, switch to a release keystore. Users will then have to uninstall the debug build once.
 

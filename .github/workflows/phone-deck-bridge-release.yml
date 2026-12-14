@@ -1,0 +1,82 @@
+# Publishes Phone Deck Bridge as a GitHub Release.
+#
+# Trigger: push a tag named phone-deck-bridge-v<versionName>, e.g.
+#   git tag phone-deck-bridge-v1.0.0 && git push origin phone-deck-bridge-v1.0.0
+#
+# The release ships the committed APK (phone-deck/downloads/phone-deck-bridge.apk) rather than
+# a fresh CI build, so every published version carries the same signing key and installs as an
+# update over the previous one. A CI build would be signed with a throwaway debug key.
+
+name: Phone Deck Bridge release
+
+on:
+  push:
+    tags:
+      - "phone-deck-bridge-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check APK and version
+        id: meta
+        run: |
+          set -euo pipefail
+          APK=phone-deck/downloads/phone-deck-bridge.apk
+          test -s "$APK" || { echo "::error::$APK is missing"; exit 1; }
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#phone-deck-bridge-v}"
+          GRADLE_VERSION=$(sed -n 's/.*versionName *= *"\(.*\)".*/\1/p' phone-deck/android-bridge/app/build.gradle.kts)
+          if [ "$VERSION" != "$GRADLE_VERSION" ]; then
+            echo "::error::Tag version $VERSION does not match versionName $GRADLE_VERSION"
+            exit 1
+          fi
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          SIZE=$(du -k "$APK" | cut -f1)
+          cp "$APK" "phone-deck-bridge-$VERSION.apk"
+          {
+            echo "version=$VERSION"
+            echo "sha=$SHA"
+            echo "size=$SIZE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHA: ${{ steps.meta.outputs.sha }}
+          SIZE: ${{ steps.meta.outputs.size }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          **Phone Deck Bridge $VERSION**: the Android companion app for [Phone Deck](https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_REF_NAME}/phone-deck).
+
+          It lets Phone Deck, and any other app you approve, control the phone's media (any app), volume and calls over \`ws://127.0.0.1\`.
+
+          ### Install
+          1. Download **phone-deck-bridge-$VERSION.apk** below on the phone (Android 8.0+; hang-up needs Android 9+).
+          2. Open it and allow *Install unknown apps* for your browser when Android asks.
+          3. Open **Phone Deck Bridge**, grant the permissions it lists, then tap **Open Phone Deck**.
+
+          It's a debug-signed build, so Play Protect may warn about an unknown developer. Tap *More details → Install anyway*.
+
+          | | |
+          |---|---|
+          | Size | ${SIZE} KB |
+          | SHA-256 | \`${SHA}\` |
+
+          Setup, security model and integration guide: [README](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/phone-deck/README.md) · [PROTOCOL.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/phone-deck/PROTOCOL.md)
+          EOF
+          sed -i 's/^          //' notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "phone-deck-bridge-$VERSION.apk" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "phone-deck-bridge-$VERSION.apk" \
+              --title "Phone Deck Bridge $VERSION" \
+              --notes-file notes.md
+          fi
