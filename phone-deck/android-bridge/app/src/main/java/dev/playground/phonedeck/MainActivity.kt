@@ -128,6 +128,19 @@ class MainActivity : Activity() {
             "Other apps request access themselves — you'll be asked to approve each one.", 12.5f, muted)
             .apply { setPadding(dp(4), 0, dp(4), 0) }.top(8))
 
+        // ── Automation ──
+        root.addView(heading("Tasker & MacroDroid"))
+        root.addView(card(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("Run Phone Deck actions from automations — e.g. pause music when you leave the car, " +
+                "set media volume to 60% when Bluetooth connects, or answer calls from a button.", 14f, fg))
+            addView(label("• Tasker: Task → + → Plugin → Phone Deck Bridge\n" +
+                "• MacroDroid: Actions → + → Third-party plugins → Phone Deck Bridge\n" +
+                "• Automate: Plug-in action block → Phone Deck Bridge", 13.5f, muted).top(10))
+            addView(label("Pick an action and tap Save. The first time, you approve the automation app here and choose " +
+                "what it may control; it then appears under Approved apps, where you can change or revoke it.", 12.5f, muted).top(10))
+        }).top(10))
+
         // ── Approved apps ──
         root.addView(heading("Approved apps"))
         appsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -247,7 +260,12 @@ class MainActivity : Activity() {
                 addView(label(a.name, 16f, fg, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 if (a.id in live) addView(label("● Connected", 12f, ok, bold = true))
             })
-            body.addView(label(a.origin ?: "Local app on this phone", 13f, muted, mono = true).top(2))
+            val where = when {
+                a.origin == null -> "Local app on this phone"
+                a.origin.startsWith(Automation.ORIGIN_PREFIX) -> "Automation · " + a.origin.removePrefix(Automation.ORIGIN_PREFIX)
+                else -> a.origin
+            }
+            body.addView(label(where, 13f, muted, mono = true).top(2))
             body.addView(label("Approved " + DateUtils.getRelativeTimeSpanString(a.createdAt) +
                 " · last used " + DateUtils.getRelativeTimeSpanString(a.lastSeen), 12f, faint).top(2))
             for (scope in Scope.entries) {

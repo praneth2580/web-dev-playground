@@ -244,23 +244,9 @@ object Deck : WsServer.Listener {
         when (type) {
             "ping" -> client.send("""{"type":"pong"}""")
             "sync" -> client.send(stateFor(client, ALL_SECTIONS).toString())
-            "media", "session" -> {
-                if (!require(client, Scope.MEDIA)) return
-                if (type == "session") media?.select(m.optString("id"))
-                else media?.command(
-                    m.optString("action"),
-                    if (m.has("position")) m.optLong("position") else null,
-                    m.optString("id").takeIf { it.isNotEmpty() },
-                )
+            "media", "session", "volume", "ringer", "call" -> perform(m) { client.has(it) }?.let { missing ->
+                client.send(errorJson("forbidden", "This app hasn't been given ${missing.title} access").put("scope", missing.id).toString())
             }
-            "volume" -> if (require(client, Scope.VOLUME)) volume?.set(
-                m.optString("stream"),
-                if (m.has("level")) m.optInt("level") else null,
-                if (m.has("step")) m.optInt("step") else null,
-                if (m.has("mute")) m.optBoolean("mute") else null,
-            )
-            "ringer" -> if (require(client, Scope.VOLUME)) volume?.ringer(m.optString("mode"))
-            "call" -> if (require(client, Scope.CALLS)) call?.command(m.optString("action"), if (m.has("on")) m.optBoolean("on") else null)
             "forget" -> { // the app asks to be unpaired
                 client.session?.let { store.log("“${it.name}” unpaired itself"); revoke(it.id) }
             }
@@ -268,10 +254,67 @@ object Deck : WsServer.Listener {
         }
     }
 
-    private fun require(client: WsServer.Client, scope: Scope): Boolean {
-        if (client.has(scope)) return true
-        client.send(errorJson("forbidden", "This app hasn't been given ${scope.title} access").put("scope", scope.id).toString())
-        return false
+    /**
+     * Runs a control command (WebSocket clients and automation actions share this path).
+     * Returns the scope that's missing if the caller isn't allowed, otherwise null.
+     */
+    private fun perform(m: JSONObject, has: (Scope) -> Boolean): Scope? {
+        when (m.optString("type")) {
+            "media", "session" -> {
+                if (!has(Scope.MEDIA)) return Scope.MEDIA
+                if (m.optString("type") == "session") media?.select(m.optString("id"))
+                else media?.command(
+                    m.optString("action"),
+                    if (m.has("position")) m.optLong("position") else null,
+                    m.optString("id").takeIf { it.isNotEmpty() },
+                )
+            }
+            "volume" -> {
+                if (!has(Scope.VOLUME)) return Scope.VOLUME
+                volume?.set(
+                    m.optString("stream"),
+                    if (m.has("level")) m.optInt("level") else null,
+                    if (m.has("step")) m.optInt("step") else null,
+                    if (m.has("mute")) m.optBoolean("mute") else null,
+                )
+            }
+            "ringer" -> {
+                if (!has(Scope.VOLUME)) return Scope.VOLUME
+                volume?.ringer(m.optString("mode"))
+            }
+            "call" -> {
+                if (!has(Scope.CALLS)) return Scope.CALLS
+                call?.command(m.optString("action"), if (m.has("on")) m.optBoolean("on") else null)
+            }
+        }
+        return null
+    }
+
+    // ───── Automation (Tasker / MacroDroid plugin) ─────
+
+    /** Why an automation action didn't run, or null if it did. Main thread only. */
+    fun runAutomation(bundle: android.os.Bundle?): String? {
+        val (cfg, sig) = Automation.fromBundle(bundle) ?: return "This action isn't a valid Phone Deck action — edit it again."
+        val host = store.verifyAutomation(cfg.hostId, cfg.payload(), sig)
+        if (host == null) {
+            blockedAutomation()
+            return "This action's access was revoked — edit it again to re-approve."
+        }
+        if (paused) return "Phone Deck Bridge is paused."
+        if (!running) return "Phone Deck Bridge isn't running — check Notification access."
+        val missing = perform(Automation.toCommand(app, cfg)) { it in host.scopes } ?: return null
+        store.log("Blocked “${host.name}”: ${Automation.blurb(cfg)} needs ${missing.title} access")
+        notifyStatus()
+        return "“${host.name}” doesn't have ${missing.title} access in Phone Deck Bridge."
+    }
+
+    private var lastBlockedLog = 0L
+    private fun blockedAutomation() {
+        val now = System.currentTimeMillis()
+        if (now - lastBlockedLog < 60_000) return // a forging app shouldn't be able to flood the log
+        lastBlockedLog = now
+        store.log("Blocked an automation action with a revoked or invalid signature")
+        notifyStatus()
     }
 
     private fun hello(client: WsServer.Client, m: JSONObject) {

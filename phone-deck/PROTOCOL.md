@@ -11,6 +11,7 @@ Any app can control the phone's **media, volume and calls** through Phone Deck B
 - [Errors, close codes and limits](#errors-close-codes-and-limits)
 - [Security model](#security-model)
 - [Native apps](#native-apps)
+- [No code: Tasker & MacroDroid](#no-code-tasker--macrodroid)
 
 ## Quick start (web)
 
@@ -158,3 +159,7 @@ Other limits:
 ## Native apps
 
 Native Android apps on the same phone can use the same protocol with any WebSocket library (for example OkHttp). Send no `Origin` header. The approval screen will warn the user that local apps **can't be identified reliably**, because Android doesn't let the bridge verify which app opened a loopback socket. Make your app's `name` clear, and show the verification code so the user can match it.
+
+## No code: Tasker & MacroDroid
+
+To trigger actions from automations rather than build an app, use the bridge's **Tasker / MacroDroid / Automate plugin**: *Plugin → Phone Deck Bridge*. The host app is approved and scoped like any other client. Each saved action is HMAC-signed, so it can't be forged by other apps. See [README → Tasker & MacroDroid](README.md#tasker--macrodroid).

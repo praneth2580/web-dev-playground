@@ -1,6 +1,6 @@
 # Phone Deck
 
-**[Live demo](https://praneth2580.github.io/web-dev-playground/phone-deck/#demo) · [Download the bridge APK](https://github.com/praneth2580/web-dev-playground/releases/tag/phone-deck-bridge-v1.0.0) · [Integration guide](PROTOCOL.md)**
+**[Live demo](https://praneth2580.github.io/web-dev-playground/phone-deck/#demo) · [Download the bridge APK](https://github.com/praneth2580/web-dev-playground/releases/tag/phone-deck-bridge-v1.1.0) · [Tasker & MacroDroid](#tasker--macrodroid) · [Integration guide](PROTOCOL.md)**
 
 A driving-first, single-screen, true-black remote for your Android phone. It controls the **media of whatever app is playing** (Spotify, YouTube, podcasts, anything with a media session), **volume** plus ringer mode, and **phone calls** (answer, decline, hang up, mute, speaker). It isn't a music player. Everything you need while driving is one tap on one screen, and everything else waits until you're parked.
 
@@ -62,10 +62,40 @@ Phone Deck isn't laid out like a normal mobile app. It follows the published in-
 - **↑** / **↓** change the volume.
 - Media keys and steering-wheel buttons go through the Media Session API.
 
+## Tasker & MacroDroid
+
+The bridge is also a **Tasker / MacroDroid / Automate plugin**, so you can trigger Phone Deck actions from automations without writing code or typing intents.
+
+**Add an action:**
+- **Tasker:** Task → **+** → **Plugin** → **Phone Deck Bridge** → tap the pencil.
+- **MacroDroid:** Actions → **+** → *Third-party plugins* → **Phone Deck Bridge**.
+- **Automate:** add a **Plug-in action** block → **Phone Deck Bridge**.
+
+Pick an action, choose the stream and level if it has them, and tap **Save**. **Try it** runs the action straight away so you can check it first. The first time an automation app opens the plugin, the bridge asks you to approve it and choose what it may control (Media / Volume / Calls), just like a web app.
+
+| Group | Actions |
+|---|---|
+| Media | Play / pause, play, pause, next, previous, skip ±10 s, stop |
+| Volume | Volume up / down, set volume to a %, mute, unmute (media, call, ring, notifications or alarm), ringer sound / vibrate / silent |
+| Calls | Answer, decline, end call, silence ringing, toggle mic mute, toggle speakerphone |
+
+**Examples:**
+- Car Bluetooth connects → *Set Media volume to 60%* and *Play*.
+- Car Bluetooth disconnects → *Pause*.
+- A home-screen shortcut or a hardware-button trigger → *Answer call*.
+- 23:00 → *Ringer: vibrate*.
+
+**Security:**
+- Each automation app shows up under *Approved apps* as "Automation · package name". You can change its access or revoke it there.
+- Every saved action is **signed** with a key only the bridge knows. Another app can't forge or alter one: changing "50%" to "100%" inside Tasker's data breaks the signature.
+- Revoking an automation app deletes its key, so every action saved in it stops working at once.
+- Blocked attempts are written to the activity log.
+- Pausing the bridge ("Disconnect for 15 min") also pauses automations.
+
 ## Setup
 
 1. **Install the bridge** (Android 8.0+; hang-up needs Android 9+):
-   - **Download:** the APK from the [GitHub release](https://github.com/praneth2580/web-dev-playground/releases/tag/phone-deck-bridge-v1.0.0), or [`downloads/phone-deck-bridge.apk`](downloads/phone-deck-bridge.apk) in this repo (v1.0.0, about 1 MB, SHA-256 `9b4d87a02476a75146f9634ee5ae637ef75537bbdda133a7c241101aae0e6a28`). Open it on the phone and allow *Install unknown apps* for your browser when Android asks. It's a debug-signed build, so Play Protect may warn about an unknown developer.
+   - **Download:** the APK from the [GitHub release](https://github.com/praneth2580/web-dev-playground/releases/tag/phone-deck-bridge-v1.1.0), or [`downloads/phone-deck-bridge.apk`](downloads/phone-deck-bridge.apk) in this repo (v1.1.0, about 920 KB, SHA-256 `6f9443a63d58c4561e8657bdba9bae22c9dc1621da34f5de9e1b947cbbaa461e`). Open it on the phone and allow *Install unknown apps* for your browser when Android asks. It's a debug-signed build, so Play Protect may warn about an unknown developer.
    - **Or build it yourself:**
    ```bash
    cd phone-deck/android-bridge
@@ -97,6 +127,7 @@ If Chrome asks to allow access to "apps on this device", allow it. That's Chrome
 | Revoke any time | *Approved apps* list with live scope switches, Revoke and Revoke all; apps unused for 90 days are forgotten |
 | Abuse limits | One pending request; 3 requests per origin per 10 min; 10-min cooldown after Deny; failed sign-in lockout; 30 msg/s per connection; 8 connections; 5 s to authenticate |
 | Anti-tapjacking | Approval ignores touches while another window covers it, hides overlays (Android 12+), blocks screenshots; no one-tap "Allow" in the notification |
+| Automation apps | Tasker / MacroDroid actions are signed per app (HMAC-SHA256), checked on every run, scope-limited and revocable |
 | Awareness | Ongoing "X is connected" notification with *Disconnect for 15 min*; activity log; master switch for new requests |
 | No remote fetches | Artwork only from local `content://` / `file://` URIs |
 
@@ -118,7 +149,8 @@ phone-deck/
 ├─ downloads/              prebuilt Phone Deck Bridge APK
 ├─ PROTOCOL.md             integration guide for third-party apps
 └─ android-bridge/         Kotlin app: WsServer, Deck (auth + scopes), ClientStore, SecurityGate,
-                           ApprovalActivity, Notifier, MediaHub, VolumeHub, CallHub, MainActivity
+                           ApprovalActivity, Notifier, MediaHub, VolumeHub, CallHub, MainActivity,
+                           Automation + AutomationActivity + AutomationReceiver (Tasker/MacroDroid plugin)
 ```
 
 ## Publishing a new bridge build
@@ -133,8 +165,9 @@ phone-deck/
 3. Update the version, SHA-256 and release link in **Setup** above, then commit and push.
 4. Tag the commit to publish a GitHub Release. The [release workflow](../.github/workflows/phone-deck-bridge-release.yml) attaches the APK and writes the release notes. The tag must match `versionName`:
    ```bash
-   git tag phone-deck-bridge-v1.0.1 && git push origin phone-deck-bridge-v1.0.1
+   git tag phone-deck-bridge-v1.1.1 && git push origin phone-deck-bridge-v1.1.1
    ```
+   Push the tag on its own, not in the same push as new commits, so GitHub reliably starts the workflow.
 
 Android only installs an update over an existing copy if it's signed with the **same key**. The published APK is signed with the default debug key of the machine that built it. To publish from somewhere else, or through an app store, switch to a release keystore. Users will then have to uninstall the debug build once.
 

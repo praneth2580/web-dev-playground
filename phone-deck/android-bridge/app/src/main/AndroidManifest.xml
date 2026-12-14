@@ -52,6 +52,28 @@
             android:name=".DeckReceiver"
             android:exported="false" />
 
+        <!-- Tasker / MacroDroid / Automate plugin (Locale plugin API). The editor is exported so the
+             automation app can open it; the receiver is exported so it can fire saved actions —
+             every action carries a signature only this app can produce, so forged ones are ignored. -->
+        <activity
+            android:name=".AutomationActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="Phone Deck Bridge">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".AutomationReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
+            </intent-filter>
+        </receiver>
+
         <!-- Hosts the bridge. Notification access is what lets Android hand us every app's
              media session; the system keeps this service bound, so the bridge stays alive. -->
         <service

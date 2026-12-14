@@ -6,6 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /** What an approved client may do. Anything not granted is neither readable nor controllable. */
 enum class Scope(val id: String, val title: String, val detail: String) {
@@ -53,6 +55,8 @@ data class ApprovedClient(
 /** Persistent registry of approved clients, one-time pairing tickets and a short audit log. */
 class ClientStore(context: Context) {
     private val sp = context.getSharedPreferences("phone_deck_clients", Context.MODE_PRIVATE)
+    /** Per automation host (Tasker, MacroDroid…): HMAC key that signs each action saved in that host. */
+    private val automationKeys = context.getSharedPreferences("phone_deck_automation_keys", Context.MODE_PRIVATE)
     private val rnd = SecureRandom()
     private val clients = LinkedHashMap<String, ApprovedClient>()
 
@@ -67,6 +71,9 @@ class ClientStore(context: Context) {
             if (maxOf(c.lastSeen, c.createdAt) >= cutoff) clients[c.id] = c // forget long-unused apps
         }
         save()
+        // Keys of forgotten or revoked automation hosts go with them.
+        val stale = automationKeys.all.keys - clients.keys
+        if (stale.isNotEmpty()) automationKeys.edit().apply { stale.forEach { remove(it) } }.apply()
     }
 
     @Synchronized fun all(): List<ApprovedClient> = clients.values.sortedByDescending { it.lastSeen }
@@ -109,6 +116,7 @@ class ClientStore(context: Context) {
     fun revoke(id: String) {
         val c = clients.remove(id) ?: return
         save()
+        automationKeys.edit().remove(id).apply() // every action saved in that host stops working
         log("Revoked “${c.name}”")
     }
 
@@ -117,6 +125,7 @@ class ClientStore(context: Context) {
         if (clients.isEmpty()) return
         clients.clear()
         save()
+        automationKeys.edit().clear().apply()
         log("Revoked all apps")
     }
 
@@ -145,6 +154,50 @@ class ClientStore(context: Context) {
             return null
         }
         return approve(t.name, origin, t.scopes)
+    }
+
+    // ───── Automation hosts (Tasker / MacroDroid plugin) ─────
+    //
+    // An automation app is approved like any other client (name, scopes, revocable), with origin
+    // "automation:<package>". Its actions are stored inside that app, so each one carries an HMAC
+    // signature made with a key only this bridge knows: a broadcast forged by any other app is
+    // rejected, and revoking the host invalidates all of its saved actions at once.
+
+    @Synchronized
+    fun automationHost(origin: String): ApprovedClient? =
+        clients.values.firstOrNull { it.origin == origin && automationKeys.contains(it.id) }
+
+    @Synchronized
+    fun approveAutomation(name: String, origin: String, scopes: Set<Scope>): ApprovedClient {
+        val (c, _) = approve(name, origin, scopes) // its token is never used: it can't sign in over the socket
+        automationKeys.edit().putString(c.id, randomToken(32)).apply()
+        return c
+    }
+
+    @Synchronized
+    fun signAutomation(id: String, payload: String): String? =
+        automationKeys.getString(id, null)?.let { hmac(it, payload) }
+
+    /** Returns the host if [sig] is valid for [payload]; refreshes its last-used time. */
+    @Synchronized
+    fun verifyAutomation(id: String, payload: String, sig: String): ApprovedClient? {
+        val c = clients[id] ?: return null
+        val key = automationKeys.getString(id, null) ?: return null
+        if (!MessageDigest.isEqual(hmac(key, payload).toByteArray(), sig.toByteArray())) return null
+        val seen = c.copy(lastSeen = System.currentTimeMillis())
+        clients[id] = seen
+        if (seen.lastSeen - lastSeenSaved > 60_000) { // don't rewrite prefs on every rapid-fire action
+            lastSeenSaved = seen.lastSeen
+            save()
+        }
+        return seen
+    }
+    private var lastSeenSaved = 0L
+
+    private fun hmac(key: String, payload: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return mac.doFinal(payload.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 
     // ───── Audit log ─────
