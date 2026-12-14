@@ -1,7 +1,7 @@
 {
-  "name": "Phone Deck — media, volume & call remote",
+  "name": "Phone Deck — driving remote for media, volume & calls",
   "short_name": "Phone Deck",
-  "description": "Control any app's playback, every volume stream and phone calls from one always-on, true-black screen.",
+  "description": "Driving-first, single-screen remote for any app's playback, volume and phone calls. Huge one-tap controls, no menus while driving, true-black AMOLED.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

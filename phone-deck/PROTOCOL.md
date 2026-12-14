@@ -1,5 +1,7 @@
 # Integrating with Phone Deck Bridge (protocol v2)
 
+The bridge app is in this repo: download the [prebuilt APK](downloads/phone-deck-bridge.apk) or build it from [`android-bridge/`](android-bridge/).
+
 Any app can control the phone's **media, volume and calls** through Phone Deck Bridge, as long as the phone's owner approves it. That includes a web page, a PWA, or a native app on the same phone. This guide covers everything you need.
 
 - [Quick start (web)](#quick-start-web)

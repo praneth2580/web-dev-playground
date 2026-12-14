@@ -1,5 +1,5 @@
 // Offline app shell. Bump VERSION whenever shell files change.
-const VERSION = 'phone-deck-v3';
+const VERSION = 'phone-deck-v4';
 const SHELL = [
   './',
   './index.html',

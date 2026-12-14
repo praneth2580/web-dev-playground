@@ -1,6 +1,8 @@
 # Phone Deck
 
-An installable, always-on, true-black remote for your Android phone. It controls the **media of whatever app is playing** (Spotify, YouTube, podcasts, anything with a media session), **every volume stream** plus ringer mode, and **phone calls** (answer, decline, hang up, mute, speaker). It isn't a music player.
+**[Live demo](https://praneth2580.github.io/web-dev-playground/phone-deck/#demo) · [Download the bridge APK](downloads/phone-deck-bridge.apk) · [Integration guide](PROTOCOL.md)**
+
+A driving-first, single-screen, true-black remote for your Android phone. It controls the **media of whatever app is playing** (Spotify, YouTube, podcasts, anything with a media session), **volume** plus ringer mode, and **phone calls** (answer, decline, hang up, mute, speaker). It isn't a music player. Everything you need while driving is one tap on one screen, and everything else waits until you're parked.
 
 ```
 ┌──────────── Phone ─────────────────────────────────────────┐
@@ -13,7 +15,7 @@ An installable, always-on, true-black remote for your Android phone. It controls
 
 ## Why there is a bridge app
 
-Browsers sandbox web pages. A PWA can't see other apps' media sessions, change system volume or touch calls, and no web API exists for that. **Phone Deck Bridge** is a tiny Android app (no third-party dependencies, ~900 KB) that does those things through Android's own APIs. It exposes them on the **loopback address only**, so nothing off the phone can reach it, and only to apps you approve.
+Browsers sandbox web pages. A PWA can't see other apps' media sessions, change system volume or touch calls, and no web API exists for that. **Phone Deck Bridge** is a tiny Android app (no third-party dependencies, about 1 MB) that does those things through Android's own APIs. It exposes them on the **loopback address only**, so nothing off the phone can reach it, and only to apps you approve.
 
 **Other apps can integrate too.** Any web page, PWA or native app can ask for access. You approve each one on the phone, after checking that a 6-digit code matches, and choose its scopes (Media / Volume / Calls). See **[PROTOCOL.md](PROTOCOL.md)** for the integration guide, and copy `js/bridge.js` as a ready-made client.
 
@@ -34,6 +36,31 @@ Phone Deck isn't laid out like a normal mobile app. It follows the published in-
 | **Parked-only controls** | Choosing the source app, the 5-channel mixer, ringer mode, seeking and all settings live in **Parked controls**: *press and hold* the gear (a tap only shows a hint). Turn on **Lock this panel while moving** and the panel is closed and refused while GPS speed is above ~10 km/h. Location is read on the device only. |
 | **Night-safe** | AMOLED true black by default, a light theme for daytime, and dimming after idle that stays live: the first tap still does what it hits. |
 | **Landscape mount** | In a car mount, info sits on the left and the controls are on the right, nearer the driver. |
+
+## Controls
+
+| While driving (main screen) | How |
+|---|---|
+| Play / pause, previous, next | Tap the big buttons, or swipe left / right across the song info |
+| Volume (media; call volume during a call) | Tap − / +, or hold to keep changing |
+| Incoming call | The screen switches by itself to **Decline** (left), **Answer** (right) and **Silence** |
+| During a call | **Mute**, **End call**, **Speaker**, call volume |
+| Reconnect | Tap the status label (e.g. *Bridge offline*) |
+
+| When parked (press and hold the gear) | |
+|---|---|
+| Media source | Pick which playing app to control |
+| Sound | Sound / Vibrate / Silent, plus a 5-channel mixer (media, call, ring, alerts, alarm) |
+| Seek | Scrub within the current track |
+| Driving | Lock this panel while moving, swipe gestures, haptics, album art |
+| Display, Always on | Theme, accent, full screen, keep screen on (always / while charging), dim when idle, burn-in protection |
+| Bridge | Demo mode, simulate a call (demo), forget and re-pair |
+
+**Keyboards and Bluetooth remotes:**
+- **Space** plays or pauses. During a ringing call it answers, and during a call it hangs up.
+- **N** / **P** skip to the next / previous track.
+- **↑** / **↓** change the volume.
+- Media keys and steering-wheel buttons go through the Media Session API.
 
 ## Setup
 
@@ -80,17 +107,34 @@ Full details are in [PROTOCOL.md → Security model](PROTOCOL.md#security-model)
 ```
 phone-deck/
 ├─ index.html · manifest.webmanifest · sw.js · favicon.svg · icons/
-├─ css/styles.css          themes (AMOLED/Dim/Light), layouts, components
-├─ js/app.js               UI + state rendering
+├─ css/styles.css          driving layouts per mode (portrait + landscape), themes, parked sheet
+├─ js/app.js               driving surface: modes, one-tap actions, swipe, flash/haptics,
+│                          parked controls, motion lock, pairing UI
 ├─ js/bridge.js            PhoneDeckClient — reusable client SDK: pairing, auth, heartbeat, reconnect
-├─ js/demo.js              simulated bridge
-├─ js/screen.js            wake lock, charging mode, ambient clock, burn-in drift
-├─ js/slider.js            touch-first horizontal/vertical slider
+├─ js/demo.js              simulated bridge (two players, volumes, simulated call)
+├─ js/screen.js            wake lock, charging mode, live idle dimming, burn-in drift, clock
+├─ js/slider.js            touch slider (parked controls only)
 ├─ js/settings.js          persisted preferences
+├─ downloads/              prebuilt Phone Deck Bridge APK
 ├─ PROTOCOL.md             integration guide for third-party apps
 └─ android-bridge/         Kotlin app: WsServer, Deck (auth + scopes), ClientStore, SecurityGate,
                            ApprovalActivity, Notifier, MediaHub, VolumeHub, CallHub, MainActivity
 ```
+
+## Publishing a new bridge build
+
+1. Bump `versionCode` and `versionName` in `android-bridge/app/build.gradle.kts`.
+2. Build and copy the APK:
+   ```bash
+   cd phone-deck/android-bridge && ./gradlew assembleDebug
+   cp app/build/outputs/apk/debug/app-debug.apk ../downloads/phone-deck-bridge.apk
+   sha256sum ../downloads/phone-deck-bridge.apk
+   ```
+3. Update the version and SHA-256 in **Setup** above, then commit.
+
+Android only installs an update over an existing copy if it's signed with the **same key**. The published APK is signed with the default debug key of the machine that built it. To publish from somewhere else, or through an app store, switch to a release keystore. Users will then have to uninstall the debug build once.
+
+If you change files under `phone-deck/` other than the APK, bump `VERSION` in `sw.js` so installed copies update.
 
 ## Limitations
 
